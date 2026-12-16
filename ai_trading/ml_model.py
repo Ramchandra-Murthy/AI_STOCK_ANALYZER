@@ -1,5 +1,10 @@
 
-"""Leakage-safe machine-learning model for AI trading intelligence."""
+"""Leakage-safe machine-learning model for AI trading intelligence.
+
+Signals are generated after a completed daily close.
+Training labels represent an entry at the next session's open
+and an exit at the open after the specified holding horizon.
+"""
 
 from __future__ import annotations
 
@@ -26,7 +31,7 @@ FEATURE_COLUMNS = [
 
 @dataclass(frozen=True)
 class ModelValidation:
-    """Validation metrics and sample counts for a time-ordered model split."""
+    """Metrics and sample counts for a chronological validation split."""
 
     accuracy: float
     roc_auc: float | None
@@ -41,28 +46,58 @@ def make_training_dataset(
     horizon: int = 5,
     threshold: float = 0.01,
 ) -> tuple[pd.DataFrame, pd.Series]:
-    """Build explicit two-sided future-return direction labels without leakage."""
+    """Build labels using next-session-open execution.
+
+    At signal date t:
+      Entry = Open[t + 1]
+      Exit  = Open[t + horizon + 1]
+
+    The features at t use information available at the close of t.
+    """
     if horizon < 1:
         raise ValueError("horizon must be at least 1")
     if threshold < 0:
         raise ValueError("threshold must be non-negative")
+    if "Open" not in frame.columns:
+        raise ValueError("frame must contain an Open column")
+    if "Close" not in frame.columns:
+        raise ValueError("frame must contain a Close column")
 
     features = build_features(frame)[FEATURE_COLUMNS].copy()
-    close = pd.to_numeric(frame["Close"], errors="coerce")
-    future_return = close.shift(-horizon) / close - 1.0
+
+    open_price = pd.to_numeric(frame["Open"], errors="coerce")
+
+    entry_open = open_price.shift(-1)
+    exit_open = open_price.shift(-(horizon + 1))
+
+    future_return = exit_open / entry_open - 1.0
 
     if math.isclose(threshold, 0.0, abs_tol=1e-12):
         labels = (future_return > 0.0).astype("float")
     else:
-        labels = pd.Series(pd.NA, index=frame.index, dtype="Float64")
+        labels = pd.Series(
+            pd.NA,
+            index=frame.index,
+            dtype="Float64",
+        )
         labels[future_return >= threshold] = 1.0
         labels[future_return <= -threshold] = 0.0
 
-    labels[future_return.isna()] = pd.NA
+    invalid_prices = (
+        entry_open.isna()
+        | exit_open.isna()
+        | (entry_open <= 0.0)
+        | (exit_open <= 0.0)
+    )
+    labels[invalid_prices] = pd.NA
 
     dataset = features.join(labels.rename("target"), how="inner").dropna()
+
     if dataset.empty:
-        return pd.DataFrame(columns=FEATURE_COLUMNS), pd.Series(dtype="int64")
+        return (
+            pd.DataFrame(columns=FEATURE_COLUMNS),
+            pd.Series(dtype="int64"),
+        )
 
     return dataset[FEATURE_COLUMNS], dataset["target"].astype(int)
 
@@ -75,19 +110,23 @@ def train_model(
     test_fraction: float = 0.2,
     refit_on_all: bool = False,
 ) -> tuple[Pipeline, ModelValidation]:
-    """Train a logistic model using a purged chronological validation split.
+    """Train a logistic model using purged chronological validation.
 
-    When refit_on_all is True, validation metrics are calculated first.
-    The returned model is then refitted on all eligible labelled observations.
+    If refit_on_all is True, validation metrics are calculated first.
+    The returned model is then refitted on all eligible labelled data.
     """
     if horizon < 1:
         raise ValueError("horizon must be at least 1")
     if not 0.1 <= test_fraction <= 0.5:
         raise ValueError("test_fraction must be between 0.1 and 0.5")
     if not frame.index.is_unique:
-        raise ValueError("frame index must be unique for chronological validation")
+        raise ValueError(
+            "frame index must be unique for chronological validation"
+        )
     if not frame.index.is_monotonic_increasing:
-        raise ValueError("frame must be sorted in chronological order")
+        raise ValueError(
+            "frame must be sorted in chronological order"
+        )
 
     x, y = make_training_dataset(
         frame,
@@ -105,17 +144,20 @@ def train_model(
     if split <= 0 or len(x) - split < 5:
         raise ValueError("training and test windows are too small")
 
-    # Map labelled observations back to their original market-data positions.
+    # Map labelled samples back to their original market-data positions.
     positions = frame.index.get_indexer(x.index)
 
     if (positions < 0).any():
-        raise ValueError("could not map labelled samples to original observations")
+        raise ValueError(
+            "could not map labelled samples to original observations"
+        )
 
-    # First original market-data position in the test window.
+    # First original market-data position in the validation window.
     test_start_position = positions[split]
 
-    # Keep only training observations whose complete forward-label
-    # horizon ends strictly before the test window begins.
+    # A training label at t exits at Open[t + horizon + 1].
+    # The first validation position enters at Open[test_start + 1].
+    # Require the training exit to precede the validation entry.
     train_mask = positions[:split] + horizon < test_start_position
 
     x_train = x.iloc[:split].iloc[train_mask]
@@ -125,21 +167,30 @@ def train_model(
     y_test = y.iloc[split:]
 
     if len(x_train) < 20 or len(x_test) < 5:
-        raise ValueError("training and test windows are too small after purging")
+        raise ValueError(
+            "training and test windows are too small after purging"
+        )
 
     if y_train.nunique() < 2 or y_test.nunique() < 2:
         raise ValueError(
-            "both purged training and test windows must contain both target classes"
+            "both purged training and test windows must contain "
+            "both target classes"
         )
 
     model = Pipeline(
         [
             ("scaler", StandardScaler()),
-            ("classifier", LogisticRegression(max_iter=1000, random_state=42)),
+            (
+                "classifier",
+                LogisticRegression(
+                    max_iter=1000,
+                    random_state=42,
+                ),
+            ),
         ]
     )
 
-    # Initial fit: use only the purged training window.
+    # Fit only on the purged training window.
     model.fit(x_train, y_train)
 
     # Evaluate on the untouched chronological test window.
@@ -154,12 +205,12 @@ def train_model(
         positive_rate=float(y_train.mean()),
     )
 
-    # Optional final fit: use all eligible labelled observations.
-    # The final horizon observations without known future labels have
-    # already been excluded by make_training_dataset().
+    # Optional final refit using all matured labelled observations.
     if refit_on_all:
         if y.nunique() < 2:
-            raise ValueError("refit data must contain both target classes")
+            raise ValueError(
+                "refit data must contain both target classes"
+            )
         model.fit(x, y)
 
     return model, validation
@@ -171,10 +222,13 @@ def predict_latest(
 ) -> dict[str, float | str]:
     """Return the latest model probability and directional classification."""
     features = build_features(frame)[FEATURE_COLUMNS]
+
     if features.empty:
         raise ValueError("not enough market history for a prediction")
 
-    probability = float(model.predict_proba(features.iloc[[-1]])[0, 1])
+    probability = float(
+        model.predict_proba(features.iloc[[-1]])[0, 1]
+    )
     signal = "LONG" if probability >= 0.5 else "SHORT"
     confidence = abs(probability - 0.5) * 2.0
 

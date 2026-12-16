@@ -1,3 +1,5 @@
+
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -10,9 +12,27 @@ from ai_trading.sequence_model import (
 
 def _frame() -> pd.DataFrame:
     index = pd.date_range("2020-01-01", periods=220, freq="D")
-    close = [100.0 + (i % 40) * 2 if i % 80 < 40 else 100.0 - (i % 40) * 2 for i in range(220)]
+    close = np.array([
+        100.0 + (i % 40) * 2
+        if i % 80 < 40
+        else 100.0 - (i % 40) * 2
+        for i in range(220)
+    ])
+    open_price = close * (1 + 0.001 * np.sin(np.arange(220)))
+    high = np.maximum(open_price, close) * 1.01
+    low = np.minimum(open_price, close) * 0.99
     volume = [1000.0 + i * 10 for i in range(220)]
-    return pd.DataFrame({"Close": close, "Volume": volume}, index=index)
+
+    return pd.DataFrame(
+        {
+            "Open": open_price,
+            "High": high,
+            "Low": low,
+            "Close": close,
+            "Volume": volume,
+        },
+        index=index,
+    )
 
 
 def test_make_sequences_shape() -> None:

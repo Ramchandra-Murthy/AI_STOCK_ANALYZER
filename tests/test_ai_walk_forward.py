@@ -14,17 +14,25 @@ def _market_frame(rows: int = 240) -> pd.DataFrame:
     rng = np.random.default_rng(123)
     returns = rng.normal(0.0008, 0.015, rows)
     close = 100.0 * np.exp(np.cumsum(returns))
+    open_price = close * (1.0 + rng.normal(0.0, 0.003, rows))
+
     return pd.DataFrame(
         {
+            "Open": open_price,
+            "High": np.maximum(open_price, close) * 1.01,
+            "Low": np.minimum(open_price, close) * 0.99,
             "Close": close,
             "Volume": rng.integers(900_000, 1_100_000, rows),
-        }
+        },
+        index=pd.bdate_range("2025-01-01", periods=rows),
     )
 
 
 def test_walk_forward_backtest_has_non_overlapping_trades() -> None:
+    frame = _market_frame()
+
     trades, result = walk_forward_backtest(
-        _market_frame(),
+        frame,
         horizon=5,
         threshold=0.0,
         initial_train=100,
@@ -36,7 +44,6 @@ def test_walk_forward_backtest_has_non_overlapping_trades() -> None:
     assert result.max_drawdown <= 0.0
     assert 0.0 <= result.win_rate <= 1.0
 
-    # Majority-class benchmark checks.
     assert result.majority_class_trades == len(trades)
     assert 0.0 <= result.majority_class_win_rate <= 1.0
     assert "majority_signal" in trades.columns
@@ -48,7 +55,6 @@ def test_walk_forward_backtest_has_non_overlapping_trades() -> None:
         trades["majority_equity"].iloc[-1] - 1.0
     )
 
-    # Buy-and-hold benchmark must be reported.
     assert isinstance(result.buy_and_hold_return, float)
 
     entries = pd.to_datetime(trades["entry_index"])
@@ -59,6 +65,31 @@ def test_walk_forward_backtest_has_non_overlapping_trades() -> None:
             entries.iloc[i] >= exits.iloc[i - 1]
             for i in range(1, len(entries))
         )
+
+
+def test_backtest_uses_next_open_entry_and_horizon_exit() -> None:
+    frame = _market_frame()
+    horizon = 5
+
+    trades, _ = walk_forward_backtest(
+        frame,
+        horizon=horizon,
+        threshold=0.0,
+        initial_train=100,
+    )
+
+    first = trades.iloc[0]
+
+    prediction_index = int(first["prediction_bar_index"])
+    entry_index = prediction_index + 1
+    exit_index = prediction_index + horizon + 1
+
+    assert first["prediction_index"] == frame.index[prediction_index]
+    assert first["entry_index"] == frame.index[entry_index]
+    assert first["exit_index"] == frame.index[exit_index]
+
+    assert first["entry_price"] == frame["Open"].iloc[entry_index]
+    assert first["exit_price"] == frame["Open"].iloc[exit_index]
 
 
 def test_backtest_respects_transaction_costs() -> None:
@@ -91,7 +122,7 @@ def test_backtest_respects_transaction_costs() -> None:
     )
 
 
-def test_prediction_is_aligned_to_entry_timestamp_without_training_leakage() -> None:
+def test_prediction_is_aligned_to_next_session_open_without_leakage() -> None:
     frame = _market_frame()
     training_lengths: list[int] = []
     prediction_frames: list[pd.DataFrame] = []
@@ -108,6 +139,7 @@ def test_prediction_is_aligned_to_entry_timestamp_without_training_leakage() -> 
         assert threshold == 0.0
         assert test_fraction == 0.2
         assert refit_on_all is True
+        assert "Open" in train_frame.columns
 
         training_lengths.append(len(train_frame))
         return object(), None
@@ -149,7 +181,11 @@ def test_prediction_is_aligned_to_entry_timestamp_without_training_leakage() -> 
     assert training_lengths[0] == 100
     assert len(prediction_frames[0]) == 101
 
+    # Prediction uses information through the close of session 100.
     assert prediction_frames[0].index[-1] == frame.index[100]
     assert prediction_frames[0].index[-1] not in frame.iloc[:100].index
 
-    assert trades.iloc[0]["entry_index"] == frame.index[100]
+    # Execution is on the next session's open, not the signal-day close.
+    assert trades.iloc[0]["prediction_index"] == frame.index[100]
+    assert trades.iloc[0]["entry_index"] == frame.index[101]
+    assert trades.iloc[0]["entry_price"] == frame["Open"].iloc[101]
