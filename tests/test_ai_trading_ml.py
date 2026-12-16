@@ -64,3 +64,30 @@ def test_model_trains_with_chronological_validation() -> None:
     assert prediction["signal"] in {"LONG", "SHORT"}
     assert 0.0 <= float(prediction["probability_up"]) <= 1.0
     assert 0.0 <= float(prediction["confidence"]) <= 1.0
+
+
+def test_train_model_purges_horizon_before_test_window() -> None:
+    frame = _market_frame(rows=220)
+    horizon = 5
+    test_fraction = 0.2
+
+    _, validation = train_model(
+        frame,
+        horizon=horizon,
+        threshold=0.0,
+        test_fraction=test_fraction,
+    )
+
+    features, _ = make_training_dataset(
+        frame,
+        horizon=horizon,
+        threshold=0.0,
+    )
+
+    split = int(len(features) * (1.0 - test_fraction))
+    expected_train_samples = split - horizon
+    expected_test_samples = len(features) - split
+
+    assert validation.train_samples == expected_train_samples
+    assert validation.test_samples == expected_test_samples
+

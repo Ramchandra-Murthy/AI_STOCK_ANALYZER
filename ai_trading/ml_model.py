@@ -1,3 +1,4 @@
+
 """Leakage-safe machine-learning model for AI trading intelligence."""
 
 from __future__ import annotations
@@ -72,25 +73,64 @@ def train_model(
     horizon: int = 5,
     threshold: float = 0.01,
     test_fraction: float = 0.2,
+    refit_on_all: bool = False,
 ) -> tuple[Pipeline, ModelValidation]:
-    """Train a logistic model using a chronological, non-random split."""
+    """Train a logistic model using a purged chronological validation split.
+
+    When refit_on_all is True, validation metrics are calculated first.
+    The returned model is then refitted on all eligible labelled observations.
+    """
+    if horizon < 1:
+        raise ValueError("horizon must be at least 1")
     if not 0.1 <= test_fraction <= 0.5:
         raise ValueError("test_fraction must be between 0.1 and 0.5")
+    if not frame.index.is_unique:
+        raise ValueError("frame index must be unique for chronological validation")
+    if not frame.index.is_monotonic_increasing:
+        raise ValueError("frame must be sorted in chronological order")
 
-    x, y = make_training_dataset(frame, horizon=horizon, threshold=threshold)
+    x, y = make_training_dataset(
+        frame,
+        horizon=horizon,
+        threshold=threshold,
+    )
+
     if len(x) < 30:
         raise ValueError("at least 30 labelled samples are required")
     if y.nunique() < 2:
         raise ValueError("training data must contain both target classes")
 
     split = int(len(x) * (1.0 - test_fraction))
-    if split < 20 or len(x) - split < 5:
+
+    if split <= 0 or len(x) - split < 5:
         raise ValueError("training and test windows are too small")
 
-    x_train, x_test = x.iloc[:split], x.iloc[split:]
-    y_train, y_test = y.iloc[:split], y.iloc[split:]
+    # Map labelled observations back to their original market-data positions.
+    positions = frame.index.get_indexer(x.index)
+
+    if (positions < 0).any():
+        raise ValueError("could not map labelled samples to original observations")
+
+    # First original market-data position in the test window.
+    test_start_position = positions[split]
+
+    # Keep only training observations whose complete forward-label
+    # horizon ends strictly before the test window begins.
+    train_mask = positions[:split] + horizon < test_start_position
+
+    x_train = x.iloc[:split].iloc[train_mask]
+    y_train = y.iloc[:split].iloc[train_mask]
+
+    x_test = x.iloc[split:]
+    y_test = y.iloc[split:]
+
+    if len(x_train) < 20 or len(x_test) < 5:
+        raise ValueError("training and test windows are too small after purging")
+
     if y_train.nunique() < 2 or y_test.nunique() < 2:
-        raise ValueError("both chronological windows must contain both target classes")
+        raise ValueError(
+            "both purged training and test windows must contain both target classes"
+        )
 
     model = Pipeline(
         [
@@ -98,22 +138,37 @@ def train_model(
             ("classifier", LogisticRegression(max_iter=1000, random_state=42)),
         ]
     )
+
+    # Initial fit: use only the purged training window.
     model.fit(x_train, y_train)
 
+    # Evaluate on the untouched chronological test window.
     probabilities = model.predict_proba(x_test)[:, 1]
     predictions = (probabilities >= 0.5).astype(int)
-    roc_auc = float(roc_auc_score(y_test, probabilities))
+
     validation = ModelValidation(
         accuracy=float(accuracy_score(y_test, predictions)),
-        roc_auc=roc_auc,
+        roc_auc=float(roc_auc_score(y_test, probabilities)),
         train_samples=len(x_train),
         test_samples=len(x_test),
-        positive_rate=float(y.mean()),
+        positive_rate=float(y_train.mean()),
     )
+
+    # Optional final fit: use all eligible labelled observations.
+    # The final horizon observations without known future labels have
+    # already been excluded by make_training_dataset().
+    if refit_on_all:
+        if y.nunique() < 2:
+            raise ValueError("refit data must contain both target classes")
+        model.fit(x, y)
+
     return model, validation
 
 
-def predict_latest(model: Pipeline, frame: pd.DataFrame) -> dict[str, float | str]:
+def predict_latest(
+    model: Pipeline,
+    frame: pd.DataFrame,
+) -> dict[str, float | str]:
     """Return the latest model probability and directional classification."""
     features = build_features(frame)[FEATURE_COLUMNS]
     if features.empty:
@@ -122,6 +177,7 @@ def predict_latest(model: Pipeline, frame: pd.DataFrame) -> dict[str, float | st
     probability = float(model.predict_proba(features.iloc[[-1]])[0, 1])
     signal = "LONG" if probability >= 0.5 else "SHORT"
     confidence = abs(probability - 0.5) * 2.0
+
     return {
         "probability_up": probability,
         "confidence": confidence,

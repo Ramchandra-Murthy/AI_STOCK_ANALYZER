@@ -1,3 +1,4 @@
+
 """Tests for the leakage-safe AI walk-forward backtester."""
 
 from unittest.mock import patch
@@ -28,20 +29,41 @@ def test_walk_forward_backtest_has_non_overlapping_trades() -> None:
         threshold=0.0,
         initial_train=100,
     )
+
     assert not trades.empty
-    assert result.trades >= 0
+    assert result.trades == int((trades["signal"] != "FLAT").sum())
     assert result.final_equity > 0.0
     assert result.max_drawdown <= 0.0
     assert 0.0 <= result.win_rate <= 1.0
 
+    # Majority-class benchmark checks.
+    assert result.majority_class_trades == len(trades)
+    assert 0.0 <= result.majority_class_win_rate <= 1.0
+    assert "majority_signal" in trades.columns
+    assert "majority_net_return" in trades.columns
+    assert "majority_equity" in trades.columns
+
+    assert result.final_equity == trades["equity"].iloc[-1]
+    assert result.majority_class_return == (
+        trades["majority_equity"].iloc[-1] - 1.0
+    )
+
+    # Buy-and-hold benchmark must be reported.
+    assert isinstance(result.buy_and_hold_return, float)
+
     entries = pd.to_datetime(trades["entry_index"])
     exits = pd.to_datetime(trades["exit_index"])
+
     if len(entries) > 1:
-        assert all(entries.iloc[i] >= exits.iloc[i - 1] for i in range(1, len(entries)))
+        assert all(
+            entries.iloc[i] >= exits.iloc[i - 1]
+            for i in range(1, len(entries))
+        )
 
 
 def test_backtest_respects_transaction_costs() -> None:
     frame = _market_frame()
+
     _, free_result = walk_forward_backtest(
         frame,
         horizon=5,
@@ -49,6 +71,7 @@ def test_backtest_respects_transaction_costs() -> None:
         initial_train=100,
         transaction_cost_bps=0.0,
     )
+
     _, costly_result = walk_forward_backtest(
         frame,
         horizon=5,
@@ -56,7 +79,16 @@ def test_backtest_respects_transaction_costs() -> None:
         initial_train=100,
         transaction_cost_bps=20.0,
     )
+
     assert costly_result.final_equity <= free_result.final_equity
+    assert (
+        costly_result.majority_class_return
+        <= free_result.majority_class_return
+    )
+    assert (
+        costly_result.buy_and_hold_return
+        <= free_result.buy_and_hold_return
+    )
 
 
 def test_prediction_is_aligned_to_entry_timestamp_without_training_leakage() -> None:
@@ -70,18 +102,34 @@ def test_prediction_is_aligned_to_entry_timestamp_without_training_leakage() -> 
         horizon: int,
         threshold: float,
         test_fraction: float,
+        refit_on_all: bool,
     ) -> tuple[object, None]:
+        assert horizon == 5
+        assert threshold == 0.0
+        assert test_fraction == 0.2
+        assert refit_on_all is True
+
         training_lengths.append(len(train_frame))
         return object(), None
 
     def fake_predict_latest(
-        model: object, prediction_frame: pd.DataFrame
+        model: object,
+        prediction_frame: pd.DataFrame,
     ) -> dict[str, float | str]:
         prediction_frames.append(prediction_frame.copy())
-        return {"probability_up": 0.6, "confidence": 0.2, "signal": "LONG"}
+
+        return {
+            "probability_up": 0.6,
+            "confidence": 0.2,
+            "signal": "LONG",
+        }
 
     with (
-        patch.object(walk_forward_module, "train_model", side_effect=fake_train_model),
+        patch.object(
+            walk_forward_module,
+            "train_model",
+            side_effect=fake_train_model,
+        ),
         patch.object(
             walk_forward_module,
             "predict_latest",
@@ -97,8 +145,11 @@ def test_prediction_is_aligned_to_entry_timestamp_without_training_leakage() -> 
 
     assert training_lengths
     assert prediction_frames
+
     assert training_lengths[0] == 100
     assert len(prediction_frames[0]) == 101
+
     assert prediction_frames[0].index[-1] == frame.index[100]
     assert prediction_frames[0].index[-1] not in frame.iloc[:100].index
+
     assert trades.iloc[0]["entry_index"] == frame.index[100]
