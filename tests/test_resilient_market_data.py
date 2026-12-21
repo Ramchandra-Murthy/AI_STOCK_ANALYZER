@@ -68,3 +68,50 @@ def test_download_market_frames_reports_unresolved_symbols(monkeypatch) -> None:
     assert diagnostics["coverage_pct"] == 0.0
     assert diagnostics["complete"] is False
     assert diagnostics["missing"] == ["AAA.NS", "BBB.NS"]
+
+
+def test_download_batch_fails_fast_on_rate_limit(monkeypatch) -> None:
+    calls = 0
+
+    class FakeRateLimitError(RuntimeError):
+        pass
+
+    FakeRateLimitError.__name__ = "YFRateLimitError"
+
+    def fail(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        raise FakeRateLimitError("Too Many Requests")
+
+    monkeypatch.setattr(market_data.yf, "download", fail)
+    monkeypatch.setattr(
+        market_data, "sleep", lambda _s: (_ for _ in ()).throw(AssertionError("should not sleep"))
+    )
+
+    result = market_data._download_batch(
+        ["^NSEI"],
+        period="5d",
+        interval="1m",
+        auto_adjust=False,
+        timeout=5.0,
+        retries=2,
+    )
+
+    assert result.empty
+    assert calls == 1
+
+
+def test_previous_session_close_extracts_prior_day_last_bar() -> None:
+    from modules.intraday import _previous_session_close
+
+    index = pd.to_datetime(
+        [
+            "2026-10-05 09:15",
+            "2026-10-05 15:29",
+            "2026-10-06 09:15",
+            "2026-10-06 10:00",
+        ]
+    )
+    frame = pd.DataFrame({"Close": [100.0, 105.5, 106.0, 108.0]}, index=index)
+
+    assert _previous_session_close(frame) == 105.5

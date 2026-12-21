@@ -17,7 +17,14 @@ import yfinance as yf
 
 DEFAULT_RETRIES = 2
 DEFAULT_TIMEOUT = 12.0
-RETRY_BACKOFF_SECONDS = 1.0
+RETRY_BACKOFF_SECONDS = 0.5
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    """Return True when Yahoo Finance signals HTTP 429 / rate limiting."""
+    name = exc.__class__.__name__.lower()
+    message = str(exc).lower()
+    return "ratelimit" in name or "too many requests" in message or "429" in message
 
 
 def _configure_yfinance() -> None:
@@ -78,14 +85,16 @@ def _download_batch(
                 auto_adjust=auto_adjust,
                 progress=False,
                 group_by="ticker",
-                threads=False,
+                threads=len(tickers) > 1,
                 timeout=timeout,
-                repair=True,
+                repair=False,
             )
             if result is not None and not result.empty:
                 return result
         except Exception as exc:
             last_error = exc
+            if _is_rate_limit_error(exc):
+                break
 
         if attempt < retry_count:
             sleep(RETRY_BACKOFF_SECONDS * (2**attempt))
@@ -112,14 +121,15 @@ def _download_single(
                 interval=interval,
                 auto_adjust=auto_adjust,
                 timeout=timeout,
-                repair=True,
-                raise_errors=False,
+                repair=False,
+                raise_errors=True,
             )
             frame = _ticker_frame(result, ticker)
             if not frame.empty:
                 return frame
-        except Exception:
-            pass
+        except Exception as exc:
+            if _is_rate_limit_error(exc):
+                break
         if attempt < DEFAULT_RETRIES:
             sleep(RETRY_BACKOFF_SECONDS * (2**attempt))
     return pd.DataFrame()

@@ -241,6 +241,25 @@ def _frame_from_board_download(history: pd.DataFrame, ticker: str) -> pd.DataFra
     return frame[~frame.index.duplicated(keep="last")]
 
 
+def _previous_session_close(frame: pd.DataFrame) -> float | None:
+    """Return the prior trading session's final Close from an intraday frame."""
+    if frame is None or frame.empty or "Close" not in frame.columns:
+        return None
+    close = pd.to_numeric(frame["Close"], errors="coerce").dropna()
+    if close.empty:
+        return None
+    if isinstance(close.index, pd.DatetimeIndex):
+        dates = close.index.date
+        unique_dates = list(dict.fromkeys(dates))
+        if len(unique_dates) >= 2:
+            prior_date = unique_dates[-2]
+            prior_bars = close[dates == prior_date]
+            if not prior_bars.empty:
+                value = float(prior_bars.iloc[-1])
+                return value if value > 0 else None
+    return None
+
+
 @st.cache_data(ttl=LIVE_BOARD_REFRESH_SECONDS, show_spinner=False)
 def _fetch_live_board() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, int | float]]:
     """Build a dynamic 20-stock board from the broad NSE+BSE universe."""
@@ -278,16 +297,7 @@ def _fetch_live_board() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[
                     progress=False,
                     auto_adjust=False,
                     group_by="ticker",
-                    threads=False,
-                )
-                daily_history = yf.download(
-                    tickers=chunk,
-                    period="5d",
-                    interval="1d",
-                    progress=False,
-                    auto_adjust=False,
-                    group_by="ticker",
-                    threads=False,
+                    threads=len(chunk) > 1,
                 )
                 stats["download_seconds"] += perf_counter() - download_started
             except Exception:
@@ -335,13 +345,9 @@ def _fetch_live_board() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[
                     continue
 
                 today_change = None
-                try:
-                    daily_frame = _frame_from_board_download(daily_history, ticker)
-                    daily_close = pd.to_numeric(daily_frame["Close"], errors="coerce").dropna()
-                    if len(daily_close) >= 2 and float(daily_close.iloc[-2]) > 0:
-                        today_change = (price / float(daily_close.iloc[-2]) - 1.0) * 100
-                except (KeyError, TypeError, ValueError, IndexError):
-                    today_change = None
+                prev_close = _previous_session_close(frame)
+                if prev_close is not None and prev_close > 0:
+                    today_change = (price / prev_close - 1.0) * 100
 
                 symbol = ticker.rsplit(".", 1)[0]
                 rows.append(
@@ -389,23 +395,20 @@ def _fetch_live_board() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[
             auto_adjust=False,
         )
         benchmark_frame = _frame_from_board_download(benchmark, "^NSEI")
-        benchmark_close = pd.to_numeric(benchmark_frame["Close"], errors="coerce").dropna()
-        if len(benchmark_close) >= 2:
-            nifty_1m = (float(benchmark_close.iloc[-1]) / float(benchmark_close.iloc[-2]) - 1) * 100
-        if len(benchmark_close) >= 6:
-            nifty_5m = (float(benchmark_close.iloc[-1]) / float(benchmark_close.iloc[-6]) - 1) * 100
-        daily_benchmark = yf.download(
-            "^NSEI",
-            period="5d",
-            interval="1d",
-            progress=False,
-            auto_adjust=False,
-        )
-        daily_frame = _frame_from_board_download(daily_benchmark, "^NSEI")
-        daily_close = pd.to_numeric(daily_frame["Close"], errors="coerce").dropna()
-        if len(daily_close) >= 2:
-            nifty_today = (float(benchmark_close.iloc[-1]) / float(daily_close.iloc[-2]) - 1) * 100
-    except (KeyError, TypeError, ValueError, IndexError):
+        if not benchmark_frame.empty:
+            benchmark_close = pd.to_numeric(benchmark_frame["Close"], errors="coerce").dropna()
+            if len(benchmark_close) >= 2:
+                nifty_1m = (
+                    float(benchmark_close.iloc[-1]) / float(benchmark_close.iloc[-2]) - 1
+                ) * 100
+            if len(benchmark_close) >= 6:
+                nifty_5m = (
+                    float(benchmark_close.iloc[-1]) / float(benchmark_close.iloc[-6]) - 1
+                ) * 100
+            prev_nifty_close = _previous_session_close(benchmark_frame)
+            if prev_nifty_close is not None and len(benchmark_close) >= 1:
+                nifty_today = (float(benchmark_close.iloc[-1]) / prev_nifty_close - 1) * 100
+    except Exception:
         pass
     stats["benchmark_seconds"] = perf_counter() - benchmark_started
 
