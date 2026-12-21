@@ -97,3 +97,25 @@ def test_candle_settings_use_one_minute_for_short_windows():
 def test_candle_settings_use_five_minute_for_longer_windows():
     assert _candle_settings(5) == ("5m", 1)
     assert _candle_settings(10) == ("5m", 2)
+
+
+def test_scan_price_jumps_handles_empty_download_frames(monkeypatch):
+    from scanner import price_jump
+
+    monkeypatch.setattr(
+        price_jump,
+        "download_market_frames",
+        lambda tickers, **_kwargs: (
+            {},
+            {"requested": len(tickers), "usable": 0, "missing": list(tickers)},
+        ),
+    )
+
+    result = price_jump.scan_price_jumps(
+        exchange_category="Both",
+        lookback_minutes=5,
+        jump_percent=1.0,
+    )
+
+    assert result.empty
+    assert result.attrs["scan_stats"]["empty_chunks"] == 2

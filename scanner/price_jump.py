@@ -175,7 +175,7 @@ def scan_price_jumps(
         stats["download_failed_chunks"] = int(stats["download_failed_chunks"]) + int(
             bool(diagnostics["missing"])
         )
-        stats["empty_chunks"] = int(stats["empty_chunks"]) + int(not frames and tickers)
+        stats["empty_chunks"] = int(stats["empty_chunks"]) + int(not frames and bool(tickers))
         _append_price_jump_rows(
             rows,
             stats,
