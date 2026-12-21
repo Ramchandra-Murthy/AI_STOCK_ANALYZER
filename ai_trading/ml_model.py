@@ -1,4 +1,3 @@
-
 """Leakage-safe machine-learning model for AI trading intelligence.
 
 Signals are generated after a completed daily close.
@@ -88,8 +87,9 @@ def make_training_dataset(
         | exit_open.isna()
         | (entry_open <= 0.0)
         | (exit_open <= 0.0)
+        | ~future_return.map(math.isfinite)
     )
-    labels[invalid_prices] = pd.NA
+    labels = labels.mask(invalid_prices)
 
     dataset = features.join(labels.rename("target"), how="inner").dropna()
 
@@ -109,6 +109,8 @@ def train_model(
     threshold: float = 0.01,
     test_fraction: float = 0.2,
     refit_on_all: bool = False,
+    regularization: float = 1.0,
+    class_weight: str | None = None,
 ) -> tuple[Pipeline, ModelValidation]:
     """Train a logistic model using purged chronological validation.
 
@@ -117,16 +119,16 @@ def train_model(
     """
     if horizon < 1:
         raise ValueError("horizon must be at least 1")
+    if regularization <= 0 or not math.isfinite(regularization):
+        raise ValueError("regularization must be a positive finite number")
+    if class_weight not in {None, "balanced"}:
+        raise ValueError("class_weight must be None or 'balanced'")
     if not 0.1 <= test_fraction <= 0.5:
         raise ValueError("test_fraction must be between 0.1 and 0.5")
     if not frame.index.is_unique:
-        raise ValueError(
-            "frame index must be unique for chronological validation"
-        )
+        raise ValueError("frame index must be unique for chronological validation")
     if not frame.index.is_monotonic_increasing:
-        raise ValueError(
-            "frame must be sorted in chronological order"
-        )
+        raise ValueError("frame must be sorted in chronological order")
 
     x, y = make_training_dataset(
         frame,
@@ -148,9 +150,7 @@ def train_model(
     positions = frame.index.get_indexer(x.index)
 
     if (positions < 0).any():
-        raise ValueError(
-            "could not map labelled samples to original observations"
-        )
+        raise ValueError("could not map labelled samples to original observations")
 
     # First original market-data position in the validation window.
     test_start_position = positions[split]
@@ -167,14 +167,11 @@ def train_model(
     y_test = y.iloc[split:]
 
     if len(x_train) < 20 or len(x_test) < 5:
-        raise ValueError(
-            "training and test windows are too small after purging"
-        )
+        raise ValueError("training and test windows are too small after purging")
 
     if y_train.nunique() < 2 or y_test.nunique() < 2:
         raise ValueError(
-            "both purged training and test windows must contain "
-            "both target classes"
+            "both purged training and test windows must contain " "both target classes"
         )
 
     model = Pipeline(
@@ -183,6 +180,8 @@ def train_model(
             (
                 "classifier",
                 LogisticRegression(
+                    C=regularization,
+                    class_weight=class_weight,
                     max_iter=1000,
                     random_state=42,
                 ),
@@ -208,27 +207,21 @@ def train_model(
     # Optional final refit using all matured labelled observations.
     if refit_on_all:
         if y.nunique() < 2:
-            raise ValueError(
-                "refit data must contain both target classes"
-            )
+            raise ValueError("refit data must contain both target classes")
         model.fit(x, y)
 
     return model, validation
 
 
-def predict_latest(
+def predict_latest_from_features(
     model: Pipeline,
-    frame: pd.DataFrame,
+    features: pd.DataFrame,
 ) -> dict[str, float | str]:
-    """Return the latest model probability and directional classification."""
-    features = build_features(frame)[FEATURE_COLUMNS]
-
+    """Return the latest prediction from a precomputed feature matrix."""
     if features.empty:
         raise ValueError("not enough market history for a prediction")
 
-    probability = float(
-        model.predict_proba(features.iloc[[-1]])[0, 1]
-    )
+    probability = float(model.predict_proba(features[FEATURE_COLUMNS].iloc[[-1]])[0, 1])
     signal = "LONG" if probability >= 0.5 else "SHORT"
     confidence = abs(probability - 0.5) * 2.0
 
@@ -237,3 +230,12 @@ def predict_latest(
         "confidence": confidence,
         "signal": signal,
     }
+
+
+def predict_latest(
+    model: Pipeline,
+    frame: pd.DataFrame,
+) -> dict[str, float | str]:
+    """Return the latest model probability and directional classification."""
+    features = build_features(frame)[FEATURE_COLUMNS]
+    return predict_latest_from_features(model, features)

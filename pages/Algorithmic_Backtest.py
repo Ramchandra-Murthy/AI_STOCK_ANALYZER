@@ -8,12 +8,6 @@ import yfinance as yf
 
 from algorithmic_trading.signal_backtest import backtest_pipeline
 
-st.set_page_config(
-    page_title="NSE/BSE Algorithmic Backtest",
-    page_icon="📈",
-    layout="wide",
-)
-
 st.title("📈 NSE/BSE Algorithmic Backtest")
 st.caption(
     "Tests the same regime and relative-strength signal used by the algorithmic "

@@ -8,12 +8,6 @@ import streamlit as st
 from ai_trading.paper_trading import PaperPortfolio
 from ai_trading.performance import build_equity_curve, build_performance_report
 
-st.set_page_config(
-    page_title="AI Paper Performance",
-    page_icon="📊",
-    layout="wide",
-)
-
 st.title("📊 AI Paper Trading Performance")
 st.caption("Analytics for the current in-memory AI paper-trading session.")
 

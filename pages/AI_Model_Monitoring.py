@@ -9,12 +9,6 @@ import yfinance as yf
 from ai_trading.calibration import evaluate_calibration, monitor_calibration_frames
 from scanner.universe import BSE_CANDIDATES, NSE_CANDIDATES
 
-st.set_page_config(
-    page_title="AI Model Monitoring",
-    page_icon="🎯",
-    layout="wide",
-)
-
 st.title("🎯 AI Model Monitoring & Calibration")
 st.caption(
     "Measure whether ML probabilities are reliable on unseen historical data. "

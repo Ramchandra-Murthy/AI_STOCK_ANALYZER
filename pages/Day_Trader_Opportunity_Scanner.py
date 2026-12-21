@@ -61,12 +61,6 @@ from services.market_status import describe_market_status
 
 # fmt: off
 
-st.set_page_config(
-    page_title="Day-Trader Opportunity Scanner",
-    page_icon="⚡",
-    layout="wide",
-)
-
 st.title("⚡ Day-Trader Opportunity Scanner")
 control_left, control_right = st.columns([3, 1])
 with control_left:

@@ -6,12 +6,6 @@ import streamlit as st
 
 from ai_trading.risk import RiskLimits, risk_warnings
 
-st.set_page_config(
-    page_title="AI Paper Risk",
-    page_icon="🛡️",
-    layout="wide",
-)
-
 st.title("🛡️ AI Paper Trading Risk")
 st.caption("Portfolio-level risk limits for the in-memory AI paper-trading session.")
 

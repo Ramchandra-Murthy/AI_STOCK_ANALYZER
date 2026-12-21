@@ -1,4 +1,3 @@
-
 """Tests for the leakage-safe AI walk-forward backtester."""
 
 from unittest.mock import patch
@@ -51,9 +50,7 @@ def test_walk_forward_backtest_has_non_overlapping_trades() -> None:
     assert "majority_equity" in trades.columns
 
     assert result.final_equity == trades["equity"].iloc[-1]
-    assert result.majority_class_return == (
-        trades["majority_equity"].iloc[-1] - 1.0
-    )
+    assert result.majority_class_return == (trades["majority_equity"].iloc[-1] - 1.0)
 
     assert isinstance(result.buy_and_hold_return, float)
 
@@ -61,10 +58,7 @@ def test_walk_forward_backtest_has_non_overlapping_trades() -> None:
     exits = pd.to_datetime(trades["exit_index"])
 
     if len(entries) > 1:
-        assert all(
-            entries.iloc[i] >= exits.iloc[i - 1]
-            for i in range(1, len(entries))
-        )
+        assert all(entries.iloc[i] >= exits.iloc[i - 1] for i in range(1, len(entries)))
 
 
 def test_backtest_uses_next_open_entry_and_horizon_exit() -> None:
@@ -112,14 +106,8 @@ def test_backtest_respects_transaction_costs() -> None:
     )
 
     assert costly_result.final_equity <= free_result.final_equity
-    assert (
-        costly_result.majority_class_return
-        <= free_result.majority_class_return
-    )
-    assert (
-        costly_result.buy_and_hold_return
-        <= free_result.buy_and_hold_return
-    )
+    assert costly_result.majority_class_return <= free_result.majority_class_return
+    assert costly_result.buy_and_hold_return <= free_result.buy_and_hold_return
 
 
 def test_prediction_is_aligned_to_next_session_open_without_leakage() -> None:
@@ -189,3 +177,41 @@ def test_prediction_is_aligned_to_next_session_open_without_leakage() -> None:
     assert trades.iloc[0]["prediction_index"] == frame.index[100]
     assert trades.iloc[0]["entry_index"] == frame.index[101]
     assert trades.iloc[0]["entry_price"] == frame["Open"].iloc[101]
+
+
+def test_long_only_and_risk_controls_produce_bounded_sizes_and_metrics() -> None:
+    frame = _market_frame(rows=260)
+
+    trades, result = walk_forward_backtest(
+        frame,
+        horizon=5,
+        threshold=0.0,
+        initial_train=100,
+        long_only=True,
+        regularization=0.25,
+        min_train_accuracy=0.0,
+        volatility_target=0.15,
+    )
+
+    assert "SHORT" not in set(trades["signal"])
+    assert ((trades["position_size"] >= 0.0) & (trades["position_size"] <= 1.0)).all()
+    assert 0.0 <= result.exposure_pct <= 100.0
+    assert result.brier_score is not None and 0.0 <= result.brier_score <= 1.0
+    assert result.sharpe_ratio is None or np.isfinite(result.sharpe_ratio)
+
+
+def test_min_train_accuracy_gate_abstains_when_unmet() -> None:
+    frame = _market_frame(rows=200)
+
+    trades, result = walk_forward_backtest(
+        frame,
+        horizon=5,
+        threshold=0.0,
+        initial_train=100,
+        min_train_accuracy=1.0,
+    )
+
+    assert (trades["signal"] == "FLAT").all()
+    assert result.trades == 0
+    assert result.exposure_pct == 0.0
+    assert result.total_return == 0.0

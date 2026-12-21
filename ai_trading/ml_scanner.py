@@ -9,7 +9,7 @@ from ai_trading.adaptive_engine import (
     build_adaptive_adjustments,
 )
 from ai_trading.features import build_features
-from ai_trading.ml_model import predict_latest, train_model
+from ai_trading.ml_model import predict_latest_from_features, train_model
 from ai_trading.outcome_learning import confidence_bucket
 from ai_trading.regime_context import build_regime_context
 from ai_trading.regime_decision import build_regime_aware_decision
@@ -42,8 +42,11 @@ def scan_frames(
                 horizon=horizon,
                 threshold=threshold,
             )
-            prediction = predict_latest(model, frame)
-            latest_features = build_features(frame).iloc[-1]
+            features = build_features(frame)
+            if features.empty:
+                continue
+            prediction = predict_latest_from_features(model, features)
+            latest_features = features.iloc[-1]
             return_score = max(-1.0, min(1.0, float(latest_features["return_5"]) * 4.0))
             ema_score = max(-1.0, min(1.0, float(latest_features["ema_gap"]) * 5.0))
             trend_score = (return_score + ema_score) / 2.0
@@ -193,7 +196,7 @@ def scan_universe(
         try:
             frame = frames_by_ticker.get(ticker, pd.DataFrame()).copy()
             frame = frame.dropna(how="all")
-            if not frame.empty and "Close" in frame.columns:
+            if not frame.empty and {"Open", "Close"}.issubset(frame.columns):
                 frames[str(symbol).upper().removesuffix(suffix)] = frame
         except (KeyError, TypeError):
             continue

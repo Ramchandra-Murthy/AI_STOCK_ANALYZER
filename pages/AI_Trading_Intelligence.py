@@ -16,8 +16,6 @@ from ai_trading.walk_forward import walk_forward_backtest
 from scanner.universe import BSE_CANDIDATES, NSE_CANDIDATES
 from services.resilient_market_data import download_symbol_frames
 
-st.set_page_config(page_title="AI Trading Intelligence", page_icon="🧠", layout="wide")
-
 st.title("🧠 AI Trading Intelligence")
 st.caption("AI-oriented market feature and signal research. No broker orders are submitted.")
 
@@ -463,6 +461,30 @@ with bt_right:
         key="bt_cost",
     )
 
+opt_col1, opt_col2, opt_col3 = st.columns(3)
+with opt_col1:
+    bt_long_only = st.checkbox(
+        "Long-only (cash instead of shorting)", value=True, key="bt_long_only"
+    )
+with opt_col2:
+    bt_regularization = st.number_input(
+        "Regularization (C)",
+        min_value=0.01,
+        max_value=10.0,
+        value=0.25,
+        step=0.05,
+        key="bt_reg",
+    )
+with opt_col3:
+    bt_min_accuracy = st.slider(
+        "Min validation accuracy gate",
+        min_value=0.0,
+        max_value=0.70,
+        value=0.50,
+        step=0.02,
+        key="bt_min_acc",
+    )
+
 if st.button("Run Walk-Forward Backtest", type="primary"):
     ticker = (
         f"{str(ml_symbol).strip().upper()}.NS"
@@ -489,21 +511,36 @@ if st.button("Run Walk-Forward Backtest", type="primary"):
             short_probability=bt_short_probability,
             initial_train=bt_initial_train,
             transaction_cost_bps=bt_cost,
+            long_only=bt_long_only,
+            regularization=bt_regularization,
+            min_train_accuracy=bt_min_accuracy,
         )
     except (TypeError, ValueError, KeyError) as exc:
         st.error(f"Walk-forward backtest could not run: {exc}")
     else:
         metric1, metric2, metric3, metric4, metric5 = st.columns(5)
         metric1.metric("Total return", f"{backtest.total_return:.1%}")
-        metric2.metric("Max drawdown", f"{backtest.max_drawdown:.1%}")
-        metric3.metric("Trades", backtest.trades)
-        metric4.metric("Win rate", f"{backtest.win_rate:.1%}")
+        metric2.metric("Buy & hold", f"{backtest.buy_and_hold_return:.1%}")
+        metric3.metric("Max drawdown", f"{backtest.max_drawdown:.1%}")
+        metric4.metric(
+            "Sharpe",
+            f"{backtest.sharpe_ratio:.2f}" if backtest.sharpe_ratio is not None else "N/A",
+        )
         metric5.metric(
             "Profit factor",
             f"{backtest.profit_factor:.2f}" if backtest.profit_factor is not None else "N/A",
         )
 
-        chart = trades.set_index("exit_index")[["equity"]]
+        sub1, sub2, sub3, sub4 = st.columns(4)
+        sub1.metric("Trades", backtest.trades)
+        sub2.metric("Win rate", f"{backtest.win_rate:.1%}")
+        sub3.metric("Exposure", f"{backtest.exposure_pct:.1f}%")
+        sub4.metric(
+            "Brier score",
+            f"{backtest.brier_score:.4f}" if backtest.brier_score is not None else "N/A",
+        )
+
+        chart = trades.set_index("exit_index")[["equity", "majority_equity"]]
         st.line_chart(chart)
         st.dataframe(
             trades[

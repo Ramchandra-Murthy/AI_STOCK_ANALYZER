@@ -220,7 +220,7 @@ st.sidebar.markdown("---")
 st.sidebar.markdown("### 📈 AI Stock Analyzer Pro")
 st.sidebar.caption("Professional Investment Platform")
 st.sidebar.success(f"Current: {pg.title}")
-st.sidebar.metric("Modules", 12)
+st.sidebar.metric("Pages", sum(len(items) for items in pages.values()))
 st.sidebar.metric("Version", "3.7")
 st.sidebar.caption("© 2026 AI Stock Analyzer Pro")
 

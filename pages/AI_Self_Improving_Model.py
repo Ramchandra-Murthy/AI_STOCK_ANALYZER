@@ -9,7 +9,6 @@ import streamlit as st
 
 from ai_trading.self_improving import evaluate_retraining_need
 
-st.set_page_config(page_title="AI Self-Improving Model", page_icon="🧠", layout="wide")
 st.title("🧠 AI Self-Improving Model Engine")
 st.caption(
     "Historical research monitor: evaluates whether accumulated completed outcomes "

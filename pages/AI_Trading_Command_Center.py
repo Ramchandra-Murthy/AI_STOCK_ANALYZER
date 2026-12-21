@@ -23,12 +23,6 @@ from scanner.universe import BSE_CANDIDATES, NSE_CANDIDATES
 
 IST = ZoneInfo("Asia/Kolkata")
 
-st.set_page_config(
-    page_title="AI Trading Command Center",
-    page_icon="🎯",
-    layout="wide",
-)
-
 st.title("🎯 AI Trading Command Center")
 st.caption(
     "One research workflow: Live 20 → ML validation → risk controls → paper execution → performance. "

@@ -9,7 +9,6 @@ import streamlit as st
 
 from ai_trading.learning_loop import learning_loop_summary, run_learning_loop
 
-st.set_page_config(page_title="AI Adaptive Learning", page_icon="🔄", layout="wide")
 st.title("🔄 AI Adaptive Learning Loop")
 st.caption(
     "Chronological research monitor: each signal is evaluated using only completed "

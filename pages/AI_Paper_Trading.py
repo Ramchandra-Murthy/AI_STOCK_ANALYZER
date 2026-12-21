@@ -11,12 +11,6 @@ from ai_trading.paper_trading import PaperPortfolio, apply_ml_signals
 from ai_trading.risk import RiskLimits, risk_warnings
 from scanner.universe import BSE_CANDIDATES, NSE_CANDIDATES
 
-st.set_page_config(
-    page_title="AI Paper Trading",
-    page_icon="🧪",
-    layout="wide",
-)
-
 st.title("🧪 AI Paper Trading")
 st.caption(
     "Simulation only. ML signals are converted into paper fills and portfolio "

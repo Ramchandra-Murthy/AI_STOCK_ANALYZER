@@ -70,12 +70,6 @@ def _run_backtest(
         return None
 
 
-st.set_page_config(
-    page_title="NSE/BSE Algorithmic Performance",
-    page_icon="📊",
-    layout="wide",
-)
-
 st.title("📊 NSE/BSE Algorithmic Performance")
 st.caption(
     "Historical signal performance only. Open paper positions are not treated " "as realized P&L."

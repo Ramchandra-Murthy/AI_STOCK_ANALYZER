@@ -9,12 +9,6 @@ from algorithmic_trading.algorithmic_scanner import scan_universe
 from algorithmic_trading.paper_trading import PaperPortfolio
 from scanner.universe import BSE_CANDIDATES, NSE_CANDIDATES
 
-st.set_page_config(
-    page_title="NSE/BSE Algorithmic Paper Trading",
-    page_icon="🧪",
-    layout="wide",
-)
-
 st.title("🧪 NSE/BSE Algorithmic Paper Trading")
 st.caption(
     "Manual simulation only. Scanner decisions can be applied to an in-memory "

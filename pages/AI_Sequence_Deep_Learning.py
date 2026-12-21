@@ -10,22 +10,31 @@ import streamlit as st
 from ai_trading.sequence_model import predict_sequence, train_sequence_model
 
 st.title("AI Sequence / Deep Learning")
-st.caption("Research-only sequence model with chronological validation; no live orders.")
+st.caption("Research-only sequence model with purged chronological validation; no live orders.")
 
 symbol = st.text_input("Symbol", "RELIANCE.NS")
 sequence_length = st.slider("Sequence length", 5, 40, 20)
 horizon = st.slider("Prediction horizon", 1, 20, 5)
 threshold = st.number_input("Return threshold", value=0.0, step=0.001)
-close_text = st.text_area("Close prices", height=120)
-volume_text = st.text_area("Volumes", height=120)
+open_text = st.text_area(
+    "Open prices (optional, comma-separated; defaults to Close)",
+    height=90,
+)
+close_text = st.text_area("Close prices (comma-separated)", height=120)
+volume_text = st.text_area("Volumes (comma-separated)", height=120)
 
 if st.button("Run Sequence Validation"):
     try:
         close = [float(value.strip()) for value in close_text.split(",") if value.strip()]
         volume = [float(value.strip()) for value in volume_text.split(",") if value.strip()]
-        if len(close) != len(volume):
-            raise ValueError("Close and volume lengths must match")
-        frame = pd.DataFrame({"Close": close, "Volume": volume})
+        open_prices = (
+            [float(value.strip()) for value in open_text.split(",") if value.strip()]
+            if open_text.strip()
+            else list(close)
+        )
+        if len(close) != len(volume) or len(open_prices) != len(close):
+            raise ValueError("Open, Close, and volume lengths must match")
+        frame = pd.DataFrame({"Open": open_prices, "Close": close, "Volume": volume})
         trained, validation = train_sequence_model(
             frame,
             sequence_length=sequence_length,

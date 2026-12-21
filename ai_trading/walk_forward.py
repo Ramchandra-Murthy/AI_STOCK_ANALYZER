@@ -1,10 +1,9 @@
-
 """Walk-forward backtesting for the leakage-safe AI trading model."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -30,6 +29,22 @@ class BacktestResult:
     majority_class_trades: int
     majority_class_win_rate: float
     majority_class_profit_factor: float | None
+    sharpe_ratio: float | None = None
+    exposure_pct: float = 0.0
+    brier_score: float | None = None
+    avg_net_return: float = 0.0
+
+
+def _sharpe_ratio(returns: pd.Series, horizon: int) -> float | None:
+    """Calculate annualized Sharpe ratio (zero risk-free baseline) for period returns."""
+    if len(returns) < 2:
+        return None
+    std = float(returns.std(ddof=1))
+    if not math.isfinite(std) or std <= 0.0:
+        return None
+    periods_per_year = 252.0 / max(horizon, 1)
+    sharpe = (float(returns.mean()) / std) * math.sqrt(periods_per_year)
+    return sharpe if math.isfinite(sharpe) else None
 
 
 def _profit_factor(returns: pd.Series) -> float | None:
@@ -52,6 +67,11 @@ def walk_forward_backtest(
     short_probability: float = 0.45,
     initial_train: int = 100,
     transaction_cost_bps: float = 10.0,
+    long_only: bool = False,
+    regularization: float = 1.0,
+    class_weight: str | None = None,
+    min_train_accuracy: float = 0.0,
+    volatility_target: float | None = None,
 ) -> tuple[pd.DataFrame, BacktestResult]:
     """Run an expanding-window, non-overlapping ML backtest.
 
@@ -83,6 +103,14 @@ def walk_forward_backtest(
         raise ValueError("initial_train must be at least 30")
     if transaction_cost_bps < 0:
         raise ValueError("transaction_cost_bps must be non-negative")
+    if regularization <= 0 or not math.isfinite(regularization):
+        raise ValueError("regularization must be a positive finite number")
+    if not 0.0 <= min_train_accuracy <= 1.0:
+        raise ValueError("min_train_accuracy must be between 0.0 and 1.0")
+    if volatility_target is not None and (
+        volatility_target <= 0 or not math.isfinite(volatility_target)
+    ):
+        raise ValueError("volatility_target must be a positive finite number")
     if "Open" not in frame.columns:
         raise ValueError("frame must contain an Open column")
     if "Close" not in frame.columns:
@@ -96,13 +124,13 @@ def walk_forward_backtest(
         raise ValueError("not enough rows for the requested backtest")
 
     open_price = pd.to_numeric(frame["Open"], errors="coerce")
+    close_price = pd.to_numeric(frame["Close"], errors="coerce")
+    daily_returns = close_price.where(close_price > 0.0).pct_change(fill_method=None)
     rows: list[dict[str, object]] = []
 
     # The exit must be available at prediction_index + horizon + 1.
     # range() has an exclusive upper bound.
-    scheduled_indices = list(
-        range(initial_train, len(frame) - horizon - 1, horizon)
-    )
+    scheduled_indices = list(range(initial_train, len(frame) - horizon - 1, horizon))
 
     if not scheduled_indices:
         raise ValueError("no scheduled prediction windows are available")
@@ -128,12 +156,19 @@ def walk_forward_backtest(
 
             majority_class = int(historical_labels.mode().iloc[0])
 
-            model, _ = train_model(
+            train_kwargs: dict[str, object] = {}
+            if regularization != 1.0:
+                train_kwargs["regularization"] = regularization
+            if class_weight is not None:
+                train_kwargs["class_weight"] = class_weight
+
+            model, validation = train_model(
                 train_frame,
                 horizon=horizon,
                 threshold=threshold,
                 test_fraction=0.2,
                 refit_on_all=True,
+                **train_kwargs,  # type: ignore[arg-type]
             )
 
             prediction = predict_latest(model, prediction_frame)
@@ -146,15 +181,33 @@ def walk_forward_backtest(
         if not math.isfinite(probability) or not 0.0 <= probability <= 1.0:
             continue
 
-        if probability >= long_probability:
+        quality_ok = (
+            min_train_accuracy <= 0.0
+            or validation is None
+            or validation.accuracy >= min_train_accuracy
+        )
+        if not quality_ok:
+            signal = "FLAT"
+            direction = 0.0
+        elif probability >= long_probability:
             signal = "LONG"
             direction = 1.0
-        elif probability <= short_probability:
+        elif not long_only and probability <= short_probability:
             signal = "SHORT"
             direction = -1.0
         else:
             signal = "FLAT"
             direction = 0.0
+
+        position_size = 0.0
+        if direction != 0.0:
+            position_size = 1.0
+            if volatility_target is not None:
+                realized_window = daily_returns.iloc[: prediction_index + 1].dropna().tail(20)
+                if len(realized_window) >= 10:
+                    realized_vol = float(realized_window.std(ddof=1)) * math.sqrt(252.0)
+                    if math.isfinite(realized_vol) and realized_vol > 0.0:
+                        position_size = min(1.0, volatility_target / realized_vol)
 
         if majority_class == 1:
             majority_signal = "LONG"
@@ -180,8 +233,8 @@ def walk_forward_backtest(
 
         underlying_return = exit_price / entry - 1.0
 
-        gross_return = direction * underlying_return
-        cost = round_trip_cost if direction else 0.0
+        gross_return = direction * position_size * underlying_return
+        cost = round_trip_cost * position_size if direction else 0.0
         net_return = gross_return - cost
 
         majority_gross_return = majority_direction * underlying_return
@@ -197,6 +250,7 @@ def walk_forward_backtest(
                 "entry_bar_index": entry_bar_index,
                 "exit_bar_index": exit_bar_index,
                 "signal": signal,
+                "position_size": position_size,
                 "probability_up": probability,
                 "entry_price": entry,
                 "exit_price": exit_price,
@@ -225,9 +279,7 @@ def walk_forward_backtest(
     trades["drawdown"] = trades["equity"] / running_peak - 1.0
 
     # Majority-class strategy equity curve.
-    trades["majority_equity"] = (
-        1.0 + trades["majority_net_return"]
-    ).cumprod()
+    trades["majority_equity"] = (1.0 + trades["majority_net_return"]).cumprod()
 
     active = trades[trades["signal"] != "FLAT"]
     majority_returns = trades["majority_net_return"]
@@ -255,27 +307,25 @@ def walk_forward_backtest(
     buy_and_hold_return = buy_hold_gross_return - round_trip_cost
 
     winners = active[active["net_return"] > 0.0]
+    underlying_up = (trades["exit_price"] / trades["entry_price"] - 1.0 > 0.0).astype(float)
+    brier_score = float(((trades["probability_up"] - underlying_up) ** 2).mean())
 
     result = BacktestResult(
         total_return=float(trades["equity"].iloc[-1] - 1.0),
         max_drawdown=float(trades["drawdown"].min()),
         trades=len(active),
-        win_rate=(
-            float(len(winners) / len(active))
-            if not active.empty
-            else 0.0
-        ),
+        win_rate=(float(len(winners) / len(active)) if not active.empty else 0.0),
         profit_factor=_profit_factor(active["net_return"]),
         final_equity=float(trades["equity"].iloc[-1]),
         buy_and_hold_return=float(buy_and_hold_return),
-        majority_class_return=float(
-            trades["majority_equity"].iloc[-1] - 1.0
-        ),
+        majority_class_return=float(trades["majority_equity"].iloc[-1] - 1.0),
         majority_class_trades=len(trades),
-        majority_class_win_rate=float(
-            (majority_returns > 0.0).mean()
-        ),
+        majority_class_win_rate=float((majority_returns > 0.0).mean()),
         majority_class_profit_factor=_profit_factor(majority_returns),
+        sharpe_ratio=_sharpe_ratio(trades["net_return"], horizon),
+        exposure_pct=float(len(active) / len(trades) * 100.0),
+        brier_score=brier_score,
+        avg_net_return=float(active["net_return"].mean()) if not active.empty else 0.0,
     )
 
     return trades, result

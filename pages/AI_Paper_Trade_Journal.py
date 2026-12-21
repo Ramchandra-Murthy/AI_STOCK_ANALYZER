@@ -7,12 +7,6 @@ import streamlit as st
 
 from ai_trading.trade_journal import build_trade_journal, summarize_journal
 
-st.set_page_config(
-    page_title="AI Paper Trade Journal",
-    page_icon="📒",
-    layout="wide",
-)
-
 st.title("📒 AI Paper Trade Journal")
 st.caption("Completed round-trip analytics for the current in-memory AI paper-trading session.")
 

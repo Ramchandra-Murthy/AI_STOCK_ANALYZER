@@ -84,6 +84,28 @@ def test_fast_quote_is_preferred_over_info(monkeypatch):
 
 
 def test_canonical_quote_failure_returns_unavailable_profile(monkeypatch):
+    class RateLimitedTicker:
+        @property
+        def info(self):
+            raise RuntimeError("rate limited")
+
+        @property
+        def fast_info(self):
+            raise RuntimeError("rate limited")
+
+        @property
+        def financials(self):
+            raise RuntimeError("rate limited")
+
+        @property
+        def balance_sheet(self):
+            raise RuntimeError("rate limited")
+
+        @property
+        def dividends(self):
+            return pd.Series(dtype=float)
+
+    monkeypatch.setattr(research_service.yf, "Ticker", lambda symbol: RateLimitedTicker())
     monkeypatch.setattr(
         research_service,
         "get_latest_available_price",
@@ -127,3 +149,30 @@ def test_history_download_failure_returns_none(monkeypatch):
     monkeypatch.setattr(technical_service.yf, "download", fail)
 
     assert technical_service.get_price_history("TEST") is None
+
+
+def test_profile_fallback_debt_to_equity_and_dividend_yield_use_percent_scale(monkeypatch):
+    class FallbackTicker:
+        info = {"longName": "Fallback Co", "currency": "INR"}
+        fast_info = {}
+        financials = pd.DataFrame()
+        balance_sheet = pd.DataFrame(
+            {"2026-03-31": [50.0, 100.0]},
+            index=["Total Debt", "Stockholders Equity"],
+        )
+        dividends = pd.Series(
+            [1.0, 1.5, 2.5],
+            index=pd.to_datetime(["2024-01-01", "2026-01-01", "2026-06-01"]),
+        )
+
+    monkeypatch.setattr(research_service.yf, "Ticker", lambda symbol: FallbackTicker())
+    monkeypatch.setattr(
+        research_service,
+        "get_latest_available_price",
+        lambda symbol: {"price": 100.0, "previous_close": 98.0, "source": "test"},
+    )
+
+    result = research_service.get_stock_profile("TEST")
+
+    assert result["debt_to_equity"] == 50.0
+    assert result["dividend_yield"] == 4.0

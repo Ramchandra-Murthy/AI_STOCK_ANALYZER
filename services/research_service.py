@@ -1,5 +1,6 @@
 import math
 
+import pandas as pd
 import yfinance as yf
 
 from services.market_service import get_latest_available_price
@@ -231,11 +232,17 @@ def get_stock_profile(symbol):
         symbol = f"{symbol}.NS"
 
     try:
-        ticker = yf.Ticker(symbol)
-        info = ticker.info or {}
-        fast_info = _get_fast_info(ticker)
+        try:
+            ticker = yf.Ticker(symbol)
+        except Exception:
+            ticker = None
+        try:
+            info = (ticker.info or {}) if ticker is not None else {}
+        except Exception:
+            info = {}
+        fast_info = _get_fast_info(ticker) if ticker is not None else {}
         exchange = "BSE" if symbol.endswith(".BO") else "NSE"
-        market_quote = get_latest_available_price(symbol)
+        market_quote = get_latest_available_price(symbol) or {}
 
         price = _safe_float(market_quote.get("price"))
         previous_close = _safe_float(market_quote.get("previous_close"))
@@ -243,8 +250,14 @@ def get_stock_profile(symbol):
         if observed_at is not None and not isinstance(observed_at, str):
             observed_at = str(observed_at)
 
-        income = ticker.financials
-        balance = ticker.balance_sheet
+        try:
+            income = ticker.financials if ticker is not None else None
+        except Exception:
+            income = None
+        try:
+            balance = ticker.balance_sheet if ticker is not None else None
+        except Exception:
+            balance = None
 
         equity_names = [
             "Stockholders Equity",
@@ -368,17 +381,19 @@ def get_stock_profile(symbol):
 
         debt_to_equity = _safe_float(info.get("debtToEquity"))
         if debt_to_equity is None and total_debt is not None and equity and equity != 0:
-            debt_to_equity = total_debt / equity
+            # Yahoo's debtToEquity contract uses a percentage scale (e.g. 50.0 == 0.50x).
+            debt_to_equity = (total_debt / equity) * 100.0
 
         dividend_yield = _safe_float(info.get("dividendYield"))
-        if dividend_yield is None and price is not None:
+        if dividend_yield is None and price is not None and price > 0 and ticker is not None:
             try:
                 dividends = ticker.dividends
                 if dividends is not None and not dividends.empty:
-                    cutoff = dividends.index.max() - dividends.index.max().__class__(days=365)
+                    cutoff = dividends.index.max() - pd.Timedelta(days=365)
                     annual_dividends = float(dividends[dividends.index >= cutoff].sum())
                     if annual_dividends > 0:
-                        dividend_yield = annual_dividends / price
+                        # Yahoo's dividendYield contract uses a percentage scale (e.g. 2.5 == 2.5%).
+                        dividend_yield = (annual_dividends / price) * 100.0
             except Exception:
                 dividend_yield = None
 
