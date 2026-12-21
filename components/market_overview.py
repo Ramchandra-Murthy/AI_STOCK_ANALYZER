@@ -3,9 +3,9 @@ import streamlit as st
 from services.market_service import get_market_indices, market_session_status
 
 
-@st.cache_data(ttl=30, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False)
 def _get_cached_market_indices():
-    """Refresh market observations at most once every 30 seconds."""
+    """Refresh market observations at most once every 120 seconds."""
     return get_market_indices()
 
 
@@ -41,7 +41,7 @@ def _show_market_status(items):
 
     st.caption(
         "Source: Yahoo Finance • Data is latest available, not exchange-tick live. "
-        "Dashboard cache refreshes every 30 seconds."
+        "Dashboard cache refreshes every 2 minutes."
     )
 
 
