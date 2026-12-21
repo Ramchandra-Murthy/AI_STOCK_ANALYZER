@@ -58,7 +58,7 @@ NSE_CANDIDATES = [
     "HAL",
     "IRFC",
     "RVNL",
-    "ZOMATO",
+    "ETERNAL",
     "NYKAA",
     "PAYTM",
     "JIOFIN",

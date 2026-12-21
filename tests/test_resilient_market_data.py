@@ -1,8 +1,17 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from services import resilient_market_data as market_data
+
+
+@pytest.fixture(autouse=True)
+def _isolated_market_cache(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("EROS_MARKET_CACHE_DIR", str(tmp_path / "market_cache"))
+    market_data.clear_market_cache()
+    yield
+    market_data.clear_market_cache()
 
 
 def _frame() -> pd.DataFrame:
@@ -115,3 +124,69 @@ def test_previous_session_close_extracts_prior_day_last_bar() -> None:
     frame = pd.DataFrame({"Close": [100.0, 105.5, 106.0, 108.0]}, index=index)
 
     assert _previous_session_close(frame) == 105.5
+
+
+def test_download_symbol_frames_reuses_parquet_cache(monkeypatch) -> None:
+    batch_calls = 0
+
+    def fake_batch(tickers, **_kwargs):
+        nonlocal batch_calls
+        batch_calls += 1
+        return pd.concat({"AAA.NS": _frame()}, axis=1)
+
+    monkeypatch.setattr(market_data, "_download_batch", fake_batch)
+    monkeypatch.setattr(market_data, "_download_single", lambda *_a, **_k: pd.DataFrame())
+
+    first, missing1 = market_data.download_symbol_frames(
+        ["AAA.NS"], period="5d", interval="5m", cache_ttl_seconds=60.0
+    )
+    assert set(first) == {"AAA.NS"}
+    assert missing1 == []
+    assert batch_calls == 1
+
+    # Clear in-memory cache to verify disk Parquet cache is actually hit.
+    with market_data._CACHE_LOCK:
+        market_data._MEMORY_CACHE.clear()
+
+    second, missing2 = market_data.download_symbol_frames(
+        ["AAA.NS"], period="5d", interval="5m", cache_ttl_seconds=60.0
+    )
+    assert set(second) == {"AAA.NS"}
+    assert missing2 == []
+    assert batch_calls == 1
+
+
+def test_rate_limit_cooldown_skips_yahoo_and_serves_stale_cache(monkeypatch) -> None:
+    batch_calls = 0
+
+    class FakeRateLimitError(RuntimeError):
+        pass
+
+    FakeRateLimitError.__name__ = "YFRateLimitError"
+
+    def seed_batch(tickers, **_kwargs):
+        return pd.concat({"AAA.NS": _frame()}, axis=1)
+
+    def fail_429(*_args, **_kwargs):
+        nonlocal batch_calls
+        batch_calls += 1
+        raise FakeRateLimitError("Too Many Requests")
+
+    monkeypatch.setattr(market_data, "_download_batch", seed_batch)
+    frames, _ = market_data.download_symbol_frames(
+        ["AAA.NS"], period="5d", interval="5m", cache_ttl_seconds=60.0
+    )
+    assert "AAA.NS" in frames
+
+    # Trigger cooldown and verify Yahoo is skipped while stale cache is served.
+    market_data._trigger_rate_limit_cooldown()
+    assert market_data.rate_limit_cooldown_remaining() > 0
+
+    monkeypatch.setattr(market_data, "_download_batch", fail_429)
+    stale_frames, diagnostics = market_data.download_market_frames(
+        ["AAA.NS"], period="5d", interval="5m", cache_ttl_seconds=0.0
+    )
+    assert "AAA.NS" in stale_frames
+    assert diagnostics["usable"] == 1
+    assert diagnostics["rate_limit_cooldown_seconds"] > 0
+    assert batch_calls == 0

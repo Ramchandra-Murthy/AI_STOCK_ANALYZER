@@ -90,7 +90,7 @@ CAP_UNIVERSES = {
     "Mid cap": {
         "IRFC",
         "RVNL",
-        "ZOMATO",
+        "ETERNAL",
         "NYKAA",
         "PAYTM",
         "JIOFIN",
