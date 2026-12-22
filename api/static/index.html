@@ -251,7 +251,7 @@ function applyMarketFilters() {
   }
   const preferred = [
     "Symbol", "Exchange", "Sector", "Price", "Change %", "RSI",
-    "Trend", "AI Score", "Signal", "Breakout", "Risk",
+    "Trend", "AI Score", "Recommendation", "Signal", "Breakout", "Risk",
   ];
   const presentKeys = Object.keys(filtered[0]);
   const cols = preferred.filter(k => presentKeys.includes(k));
