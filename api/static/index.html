@@ -114,10 +114,19 @@
             <option value="30">30</option>
           </select>
         </label>
-        <button id="mkt-scan" class="primary">Run Market Scan</button>
+        <label>Auto-Scan
+          <select id="mkt-auto">
+            <option value="0">Off</option>
+            <option value="60">Every 1m</option>
+            <option value="120">Every 2m</option>
+            <option value="300" selected>Every 5m</option>
+            <option value="600">Every 10m</option>
+          </select>
+        </label>
+        <button id="mkt-scan" class="primary">Scan Now</button>
         <button id="mkt-csv" class="secondary" disabled>Download CSV</button>
       </div>
-      <div class="note">Uses the same broad daily scanner (<code>market_scan()</code>) as Streamlit's <code>/scanner</code> page—works reliably for both NSE &amp; BSE and after market hours.</div>
+      <div id="mkt-auto-status" class="note">Auto-scan starting… (Fast mode uses cached daily Yahoo data; pauses when tab is hidden.)</div>
     </div>
 
     <div class="card">
@@ -176,9 +185,18 @@
             <option value="3">3%</option>
           </select>
         </label>
-        <button id="scan" class="primary">Start price-pulse scan</button>
+        <label>Auto-Scan
+          <select id="intra-auto">
+            <option value="0">Off</option>
+            <option value="60">Every 1m</option>
+            <option value="120" selected>Every 2m</option>
+            <option value="300">Every 5m</option>
+          </select>
+        </label>
+        <button id="scan" class="primary">Scan Now</button>
         <button id="refresh" class="secondary">Refresh history</button>
       </div>
+      <div id="intra-auto-status" class="note">Auto-scan enabled while this tab is open (pauses when tab is hidden).</div>
     </div>
 
     <div class="card">
@@ -576,8 +594,118 @@ async function startIntraday() {
 
 $("scan").addEventListener("click", startIntraday);
 $("refresh").addEventListener("click", refreshHistory);
+
+// Auto-scanner loop (respects active tab, hidden tabs, and never stacks overlapping scans)
+let activeTab = "market";
+let mktRunning = false;
+let intraRunning = false;
+let intraInitialized = false;
+let mktNextAt = 0;
+let intraNextAt = 0;
+let mktLastUpdated = null;
+let intraLastUpdated = null;
+
+const origRunMarketScan = runMarketScan;
+async function triggerMarketScan() {
+  if (mktRunning) return;
+  mktRunning = true;
+  try {
+    await origRunMarketScan();
+    mktLastUpdated = new Date();
+  } finally {
+    mktRunning = false;
+    scheduleMarketNext();
+  }
+}
+
+const origStartIntraday = startIntraday;
+async function triggerIntradayScan() {
+  if (intraRunning || $("scan").disabled) return;
+  intraRunning = true;
+  try {
+    await origStartIntraday();
+    intraLastUpdated = new Date();
+  } finally {
+    intraRunning = false;
+    scheduleIntraNext();
+  }
+}
+
+function scheduleMarketNext() {
+  const sec = Number.parseInt($("mkt-auto").value, 10);
+  mktNextAt = sec > 0 && $("mkt-mode").value === "fast" ? Date.now() + sec * 1000 : 0;
+  updateAutoLabels();
+}
+
+function scheduleIntraNext() {
+  const sec = Number.parseInt($("intra-auto").value, 10);
+  intraNextAt = sec > 0 ? Date.now() + sec * 1000 : 0;
+  updateAutoLabels();
+}
+
+function fmtClock(date) {
+  return date ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
+}
+
+function updateAutoLabels() {
+  const now = Date.now();
+  const mktMode = $("mkt-mode").value;
+  if (mktMode === "full") {
+    $("mkt-auto-status").textContent = `Last scan: ${fmtClock(mktLastUpdated)} • Auto-scan paused in Full mode (7,902 stocks).`;
+  } else if (mktRunning) {
+    $("mkt-auto-status").textContent = `Last scan: ${fmtClock(mktLastUpdated)} • Scanning now…`;
+  } else if (mktNextAt > 0) {
+    const left = Math.max(0, Math.ceil((mktNextAt - now) / 1000));
+    $("mkt-auto-status").textContent = `Last scan: ${fmtClock(mktLastUpdated)} • Next auto-scan in ${left}s`;
+  } else {
+    $("mkt-auto-status").textContent = `Last scan: ${fmtClock(mktLastUpdated)} • Auto-scan off`;
+  }
+
+  if (intraRunning || $("scan").disabled) {
+    $("intra-auto-status").textContent = `Last scan: ${fmtClock(intraLastUpdated)} • Scanning now…`;
+  } else if (intraNextAt > 0) {
+    const left = Math.max(0, Math.ceil((intraNextAt - now) / 1000));
+    $("intra-auto-status").textContent = `Last scan: ${fmtClock(intraLastUpdated)} • Next auto-scan in ${left}s`;
+  } else {
+    $("intra-auto-status").textContent = `Last scan: ${fmtClock(intraLastUpdated)} • Auto-scan off`;
+  }
+}
+
+$("mkt-scan").removeEventListener("click", runMarketScan);
+$("mkt-scan").addEventListener("click", triggerMarketScan);
+$("scan").removeEventListener("click", startIntraday);
+$("scan").addEventListener("click", triggerIntraday);
+$("mkt-auto").addEventListener("change", scheduleMarketNext);
+$("mkt-mode").addEventListener("change", scheduleMarketNext);
+$("intra-auto").addEventListener("change", scheduleIntraNext);
+
+for (const btn of document.querySelectorAll(".tab")) {
+  btn.addEventListener("click", () => {
+    activeTab = btn.dataset.tab;
+    if (activeTab === "intraday" && !intraInitialized) {
+      intraInitialized = true;
+      triggerIntradayScan();
+    }
+    updateAutoLabels();
+  });
+}
+
+setInterval(() => {
+  if (!document.hidden) {
+    const now = Date.now();
+    if (activeTab === "market" && mktNextAt > 0 && now >= mktNextAt && !mktRunning && $("mkt-mode").value === "fast") {
+      triggerMarketScan();
+    }
+    if (activeTab === "intraday" && intraNextAt > 0 && now >= intraNextAt && !intraRunning && !$("scan").disabled) {
+      triggerIntradayScan();
+    }
+  }
+  updateAutoLabels();
+}, 1000);
+
 refreshHistory();
-setInterval(refreshHistory, 15000);
+setInterval(() => { if (!document.hidden) refreshHistory(); }, 15000);
+triggerMarketScan();
 </script>
 </body>
 </html>
