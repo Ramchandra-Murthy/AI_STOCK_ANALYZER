@@ -9,7 +9,6 @@ import streamlit as st
 
 from ai_trading.news_sentiment import aggregate_sentiment, summarize_news
 
-st.set_page_config(page_title="AI News Sentiment", page_icon="📰", layout="wide")
 st.title("📰 AI News & Sentiment Intelligence")
 st.caption("Research monitor: transparent headline sentiment. No live orders are placed.")
 

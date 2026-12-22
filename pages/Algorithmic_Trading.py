@@ -8,12 +8,6 @@ import yfinance as yf
 
 from algorithmic_trading.pipeline import analyze_symbol
 
-st.set_page_config(
-    page_title="NSE/BSE Algorithmic Trading",
-    page_icon="🤖",
-    layout="wide",
-)
-
 st.title("🤖 NSE/BSE Algorithmic Trading")
 st.caption(
     "Research dashboard combining regime, relative strength, measured edge, "

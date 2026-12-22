@@ -13,12 +13,6 @@ from algorithmic_trading.portfolio_allocation import (
 )
 from scanner.universe import BSE_CANDIDATES, NSE_CANDIDATES
 
-st.set_page_config(
-    page_title="NSE/BSE Portfolio Risk",
-    page_icon="🛡️",
-    layout="wide",
-)
-
 st.title("🛡️ NSE/BSE Portfolio Risk & Allocation")
 st.caption(
     "Portfolio-level controls based on gross/net exposure, concentration and "

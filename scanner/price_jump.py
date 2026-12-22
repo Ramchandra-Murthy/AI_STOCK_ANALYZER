@@ -14,6 +14,7 @@ def calculate_price_jump(
     frame: pd.DataFrame,
     lookback_bars: int = 1,
     jump_percent: float = 1.0,
+    direction: str = "up",
 ) -> dict[str, float | None] | None:
     """Calculate the latest same-session price jump, day change and relative volume."""
     if frame is None or frame.empty or lookback_bars < 1:
@@ -43,13 +44,20 @@ def calculate_price_jump(
     baseline = float(current["Volume"].iloc[-min(13, len(current) - 1) : -1].mean())
     volume = float(current.iloc[-1]["Volume"])
     relative_volume = volume / baseline if baseline > 0 else float("nan")
+    normalized_direction = str(direction).strip().lower()
+    if normalized_direction == "down":
+        qualifies = intraday_pct <= -jump_percent
+    elif normalized_direction == "both":
+        qualifies = abs(intraday_pct) >= jump_percent
+    else:
+        qualifies = intraday_pct >= jump_percent
     return {
         "price": price,
         "intraday_pct": round(intraday_pct, 10),
         "day_pct": round(day_pct, 10),
         "volume": volume,
         "relative_volume": relative_volume,
-        "qualifies": float(intraday_pct >= jump_percent),
+        "qualifies": float(qualifies),
     }
 
 
@@ -89,12 +97,13 @@ def _append_price_jump_rows(
     bars: int,
     jump_percent: float,
     frames: dict[str, pd.DataFrame],
+    direction: str = "up",
 ) -> None:
     """Append qualifying price-pulse rows and update scan diagnostics."""
     for ticker in tickers:
         try:
             frame = frames.get(ticker, pd.DataFrame())
-            metrics = calculate_price_jump(frame, bars, jump_percent)
+            metrics = calculate_price_jump(frame, bars, jump_percent, direction=direction)
             if metrics is None:
                 continue
             stats["usable_count"] = int(stats["usable_count"]) + 1
@@ -129,14 +138,17 @@ def scan_price_jumps(
     exchange_category: str = "Both",
     lookback_minutes: int = 5,
     jump_percent: float = 1.0,
+    direction: str = "up",
 ) -> pd.DataFrame:
-    """Return stocks meeting the selected intraday price-jump threshold."""
+    """Return stocks meeting the selected intraday price-pulse threshold."""
+    normalized_direction = str(direction).strip().lower()
     if (
         limit < 1
         or lookback_minutes < 1
         or jump_percent < 0
         or exchange_category not in {"NSE", "BSE", "Both"}
         or cap_category not in {"All caps", *CAP_UNIVERSES}
+        or normalized_direction not in {"up", "down", "both"}
     ):
         return pd.DataFrame()
 
@@ -175,7 +187,7 @@ def scan_price_jumps(
         stats["download_failed_chunks"] = int(stats["download_failed_chunks"]) + int(
             bool(diagnostics["missing"])
         )
-        stats["empty_chunks"] = int(stats["empty_chunks"]) + int(not frames and tickers)
+        stats["empty_chunks"] = int(stats["empty_chunks"]) + int(not frames and bool(tickers))
         _append_price_jump_rows(
             rows,
             stats,
@@ -186,11 +198,35 @@ def scan_price_jumps(
             bars,
             jump_percent,
             frames,
+            direction=normalized_direction,
         )
 
+    change_col = f"Change over {lookback_minutes} min %"
+    if normalized_direction == "down":
+        return (
+            finalize_scan_result(
+                rows,
+                limit,
+                [change_col, "RVOL"],
+                stats,
+            ).sort_values(by=change_col, ascending=True)
+            if rows
+            else finalize_scan_result(rows, limit, [change_col, "RVOL"], stats)
+        )
+    if normalized_direction == "both" and rows:
+        ordered = sorted(
+            rows,
+            key=lambda r: (abs(float(r[change_col])), float(r["RVOL"] or 0.0)),
+            reverse=True,
+        )
+        result = pd.DataFrame(ordered).head(limit).reset_index(drop=True)
+        stats["matches_before_limit"] = len(rows)
+        stats["displayed_count"] = len(result)
+        result.attrs["scan_stats"] = dict(stats)
+        return result
     return finalize_scan_result(
         rows,
         limit,
-        [f"Change over {lookback_minutes} min %", "RVOL"],
+        [change_col, "RVOL"],
         stats,
     )

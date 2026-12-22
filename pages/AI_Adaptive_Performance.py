@@ -11,8 +11,6 @@ from ai_trading.adaptive_performance import (
     adaptive_performance_summary,
 )
 
-st.set_page_config(page_title="AI Adaptive Performance", page_icon="📊", layout="wide")
-
 st.title("📊 AI Adaptive Signal Performance")
 st.caption(
     "Historical monitoring of the adaptive AI confidence layer. " "No broker orders are submitted."

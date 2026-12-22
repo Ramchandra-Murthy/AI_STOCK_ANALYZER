@@ -21,6 +21,9 @@ RELATIONSHIP_ASSOCIATE = "ASSOCIATE"
 RELATIONSHIP_JOINT_VENTURE = "JOINT_VENTURE"
 RELATIONSHIP_INVESTMENT = "INVESTMENT"
 
+# Interpretation Constants
+INTERPRETATION_OPERATING_INFRASTRUCTURE = "OPERATING_INFRASTRUCTURE"
+
 # ==========================================================
 # 1. Classification Taxonomy
 # ==========================================================

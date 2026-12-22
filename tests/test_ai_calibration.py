@@ -11,8 +11,15 @@ def _market_frame(rows: int = 180) -> pd.DataFrame:
     rng = np.random.default_rng(42)
     returns = rng.normal(0.0005, 0.02, rows)
     close = 100.0 * np.exp(np.cumsum(returns))
+    open_price = close * (1 + rng.normal(0, 0.002, rows))
+    high = np.maximum(open_price, close) * 1.005
+    low = np.minimum(open_price, close) * 0.995
+
     return pd.DataFrame(
         {
+            "Open": open_price,
+            "High": high,
+            "Low": low,
             "Close": close,
             "Volume": rng.integers(900_000, 1_100_000, rows),
         }

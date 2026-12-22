@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pandas as pd
@@ -89,7 +90,7 @@ CAP_UNIVERSES = {
     "Mid cap": {
         "IRFC",
         "RVNL",
-        "ZOMATO",
+        "ETERNAL",
         "NYKAA",
         "PAYTM",
         "JIOFIN",
@@ -242,9 +243,6 @@ def scan_unusual_activity(
             if not frames:
                 stats["empty_chunks"] += 1
                 continue
-            if history is None or history.empty:
-                stats["empty_chunks"] += 1
-                continue
             for ticker in chunk:
                 try:
                     frame = frames.get(ticker, pd.DataFrame())
@@ -267,7 +265,12 @@ def scan_unusual_activity(
                     latest = current.iloc[-1]
                     opening_price = float(current.iloc[0]["Open"])
                     price = float(latest["Close"])
-                    if opening_price <= 0 or price <= opening_price:
+                    if (
+                        not math.isfinite(opening_price)
+                        or not math.isfinite(price)
+                        or opening_price <= 0
+                        or price <= opening_price
+                    ):
                         continue
                     clock = pd.Timestamp(current.index[-1]).strftime("%H:%M")
                     same_time = previous.loc[previous.index.strftime("%H:%M") == clock, "Volume"]
@@ -275,7 +278,12 @@ def scan_unusual_activity(
                         float(same_time.tail(4).mean()) if not same_time.empty else float("nan")
                     )
                     volume = float(latest["Volume"])
-                    if pd.isna(baseline) or baseline <= 0:
+                    if (
+                        not math.isfinite(volume)
+                        or not math.isfinite(baseline)
+                        or volume <= 0
+                        or baseline <= 0
+                    ):
                         continue
                     relative_volume = volume / baseline
                     if relative_volume < 1.5:

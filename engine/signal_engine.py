@@ -28,28 +28,35 @@ def generate_signal(df: pd.DataFrame) -> dict[str, Any]:
     if missing:
         return {"Status": "ERROR", "Message": f"Missing required indicator: {missing[0]}"}
     last = df.iloc[-1]
-    values = {c: _finite(last[c]) for c in _REQUIRED_COLUMNS}
-    invalid = [c for c, v in values.items() if v is None]
+    raw_values = {c: _finite(last[c]) for c in _REQUIRED_COLUMNS}
+    invalid = [c for c, v in raw_values.items() if v is None]
     if invalid:
         return {"Status": "ERROR", "Message": f"Invalid indicator value: {invalid[0]}"}
+
+    sma_20 = float(raw_values["SMA_20"])  # type: ignore[arg-type]
+    sma_50 = float(raw_values["SMA_50"])  # type: ignore[arg-type]
+    ema_20 = float(raw_values["EMA_20"])  # type: ignore[arg-type]
+    rsi = float(raw_values["RSI_14"])  # type: ignore[arg-type]
+    macd = float(raw_values["MACD"])  # type: ignore[arg-type]
+    macd_signal = float(raw_values["Signal"])  # type: ignore[arg-type]
+    close = float(raw_values["Close"])  # type: ignore[arg-type]
 
     score = 50
     reasons: list[str] = []
     risk = "Medium"
-    if values["SMA_20"] > values["SMA_50"]:
+    if sma_20 > sma_50:
         score += 15
         reasons.append("20 SMA above 50 SMA (Bullish)")
     else:
         score -= 15
         reasons.append("20 SMA below 50 SMA (Bearish)")
-    if values["EMA_20"] > values["SMA_20"]:
+    if ema_20 > sma_20:
         score += 10
         reasons.append("EMA20 above SMA20")
     else:
         score -= 10
         reasons.append("EMA20 below SMA20")
 
-    rsi = values["RSI_14"]
     if rsi < 30:
         score += 20
         reasons.append("RSI Oversold")
@@ -66,14 +73,13 @@ def generate_signal(df: pd.DataFrame) -> dict[str, Any]:
         score -= 20
         reasons.append("RSI Overbought")
 
-    if values["MACD"] > values["Signal"]:
+    if macd > macd_signal:
         score += 15
         reasons.append("MACD Bullish Crossover")
     else:
         score -= 15
         reasons.append("MACD Bearish Crossover")
 
-    close = values["Close"]
     lower = _finite(last["BB_Lower"]) if "BB_Lower" in last.index else None
     upper = _finite(last["BB_Upper"]) if "BB_Upper" in last.index else None
     if lower is not None and close < lower:

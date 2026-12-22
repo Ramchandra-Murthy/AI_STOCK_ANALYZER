@@ -12,11 +12,6 @@ from ai_trading.fundamental_intelligence import (
     normalize_fundamentals,
 )
 
-st.set_page_config(
-    page_title="AI Fundamental Intelligence",
-    page_icon="📊",
-    layout="wide",
-)
 st.title("📊 AI Fundamental Intelligence")
 st.caption(
     "Research analytics: normalize company fundamentals and inspect a transparent quality score."

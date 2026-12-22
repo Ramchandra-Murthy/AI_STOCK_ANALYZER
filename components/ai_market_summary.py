@@ -1,6 +1,7 @@
 import streamlit as st
 
-from services.market_service import get_market_indices, get_top_movers
+from components.market_movers import _get_cached_top_movers
+from components.market_overview import _get_cached_market_indices
 
 
 def show_ai_market_summary():
@@ -13,8 +14,8 @@ def show_ai_market_summary():
 
     st.subheader("🤖 Market Signal Summary")
 
-    indices = get_market_indices()
-    gainers, losers = get_top_movers()
+    indices = _get_cached_market_indices()
+    gainers, losers = _get_cached_top_movers()
 
     nifty_change = indices.get("NIFTY 50", {}).get("change")
     sensex_change = indices.get("SENSEX", {}).get("change")

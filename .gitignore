@@ -43,3 +43,7 @@ htmlcov/
 
 # EROS runtime persistence
 *.sqlite3
+
+# Experiment outputs
+experiments/results/
+data/market_cache/

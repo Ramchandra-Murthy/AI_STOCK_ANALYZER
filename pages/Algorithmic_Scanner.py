@@ -7,12 +7,6 @@ import streamlit as st
 from algorithmic_trading.algorithmic_scanner import scan_universe
 from scanner.universe import BSE_CANDIDATES, NSE_CANDIDATES
 
-st.set_page_config(
-    page_title="NSE/BSE Algorithmic Scanner",
-    page_icon="📊",
-    layout="wide",
-)
-
 st.title("📊 NSE/BSE Algorithmic Opportunity Scanner")
 st.caption(
     "Ranks the selected research universe using the integrated regime, "

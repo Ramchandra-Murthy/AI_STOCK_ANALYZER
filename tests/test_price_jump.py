@@ -97,3 +97,41 @@ def test_candle_settings_use_one_minute_for_short_windows():
 def test_candle_settings_use_five_minute_for_longer_windows():
     assert _candle_settings(5) == ("5m", 1)
     assert _candle_settings(10) == ("5m", 2)
+
+
+def test_scan_price_jumps_handles_empty_download_frames(monkeypatch):
+    from scanner import price_jump
+
+    monkeypatch.setattr(
+        price_jump,
+        "download_market_frames",
+        lambda tickers, **_kwargs: (
+            {},
+            {"requested": len(tickers), "usable": 0, "missing": list(tickers)},
+        ),
+    )
+
+    result = price_jump.scan_price_jumps(
+        exchange_category="Both",
+        lookback_minutes=5,
+        jump_percent=1.0,
+    )
+
+    assert result.empty
+    assert result.attrs["scan_stats"]["empty_chunks"] == 2
+
+
+def test_calculate_price_jump_supports_down_and_both_directions():
+    index = pd.date_range("2026-09-18 09:15", periods=3, freq="5min")
+    frame = pd.DataFrame(
+        {"Close": [100.0, 100.0, 98.5], "Volume": [1000, 1000, 1500]},
+        index=index,
+    )
+
+    up_res = calculate_price_jump(frame, lookback_bars=1, jump_percent=1.0, direction="up")
+    down_res = calculate_price_jump(frame, lookback_bars=1, jump_percent=1.0, direction="down")
+    both_res = calculate_price_jump(frame, lookback_bars=1, jump_percent=1.0, direction="both")
+
+    assert up_res is not None and up_res["qualifies"] == 0.0
+    assert down_res is not None and down_res["qualifies"] == 1.0
+    assert both_res is not None and both_res["qualifies"] == 1.0

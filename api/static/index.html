@@ -3,60 +3,727 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EROS Intraday Dashboard</title>
+<title>EROS — Market &amp; Intraday Scanner</title>
 <style>
-body{font-family:system-ui,sans-serif;margin:0;background:#f5f7fa;color:#172033}
-header{padding:18px 24px;background:#172033;color:#fff}
-main{max-width:1200px;margin:24px auto;padding:0 16px}
-button{padding:10px 16px;border:0;border-radius:7px;cursor:pointer}
-#scan{background:#2563eb;color:#fff}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}
-.card{background:#fff;border-radius:10px;padding:16px;box-shadow:0 1px 4px #0001}
-table{width:100%;border-collapse:collapse;background:#fff}th,td{padding:9px;border-bottom:1px solid #e5e7eb;text-align:left}.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.controls label{display:flex;flex-direction:column;gap:4px;font-size:13px}.controls select{padding:9px;border:1px solid #cbd5e1;border-radius:7px;background:#fff}
-.muted{color:#64748b}.status{font-weight:600}
-@media(max-width:800px){.grid{grid-template-columns:repeat(2,1fr)}}
+  :root {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --ink: #172033;
+    --muted: #64748b;
+    --border: #e5e7eb;
+    --accent: #2563eb;
+    --accent-dark: #1d4ed8;
+    --good: #047857;
+    --bad: #b91c1c;
+    --warn: #b45309;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
+  header { padding: 16px 24px; background: var(--ink); color: #fff; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  header strong { font-size: 18px; letter-spacing: 0.02em; }
+  .tabs { display: flex; gap: 8px; }
+  .tab { padding: 8px 14px; border-radius: 7px; border: 1px solid #334155; background: transparent; color: #e2e8f0; cursor: pointer; font-weight: 500; }
+  .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { max-width: 1280px; margin: 20px auto; padding: 0 16px 40px; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .card { background: var(--surface); border-radius: 10px; padding: 16px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06); margin-bottom: 16px; }
+  .grid .card { margin-bottom: 0; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .stat { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+  .controls label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  .controls select, .controls input { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; color: var(--ink); font-size: 13px; }
+  button.primary { padding: 9px 16px; border: 0; border-radius: 7px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+  button.primary:hover:not(:disabled) { background: var(--accent-dark); }
+  button.primary:disabled { opacity: 0.6; cursor: wait; }
+  button.secondary { padding: 9px 14px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; color: var(--ink); cursor: pointer; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 13px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  th { background: #f8fafc; color: var(--muted); font-weight: 600; font-size: 12px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .badge.buy { background: #d1fae5; color: var(--good); }
+  .badge.sell { background: #fee2e2; color: var(--bad); }
+  .badge.hold { background: #fef3c7; color: var(--warn); }
+  h3 { margin: 0 0 12px; font-size: 15px; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  tbody tr.clickable { cursor: pointer; }
+  tbody tr.clickable:hover { background: #eff6ff; }
+  .detail-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 12px 0; }
+  .detail-item { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  .detail-item .k { font-size: 11px; color: var(--muted); }
+  .detail-item .v { font-size: 15px; font-weight: 600; margin-top: 2px; }
+  .chart-box { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: #fff; }
+  .reasons { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .dot { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: repeat(2, 1fr); } .detail-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
-<header><strong>EROS</strong> — Intraday Scanner</header>
+<header>
+  <div><strong>EROS</strong> <span style="color:#94a3b8;font-size:13px;">— Local Market &amp; Intraday Scanner (No Streamlit)</span></div>
+  <nav class="tabs">
+    <button class="tab active" data-tab="market">Market Scanner</button>
+    <button class="tab" data-tab="intraday">Intraday Price Pulse</button>
+  </nav>
+</header>
+
 <main>
-<div class="grid">
-<div class="card"><div class="muted">Scanner</div><div id="status" class="status">Ready</div></div>
-<div class="card"><div class="muted">Candidates</div><div id="count">—</div></div>
-<div class="card"><div class="muted">Universe</div><div id="universe">—</div></div>
-<div class="card controls"><label>Exchange <select id="exchange"><option>Both</option><option>NSE</option><option>BSE</option></select></label><label>Lookback <select id="lookback"><option value="5">5m</option><option value="10">10m</option><option value="15">15m</option></select></label><label>Jump <select id="jump"><option value="1">1%</option><option value="2">2%</option><option value="3">3%</option></select></label><button id="scan">Start price-pulse scan</button><button id="refresh">Refresh history</button></div>
-</div>
-<div class="card"><h3>Latest price pulses</h3><div id="results">No scan yet.</div></div><div class="card"><h3>Recent scan history</h3><div id="history">No saved scans yet.</div></div>
+  <!-- TAB 1: BROAD MARKET SCANNER -->
+  <section id="panel-market" class="panel active">
+    <div class="grid">
+      <div class="card"><div class="muted">Market Scanner</div><div id="mkt-status" class="stat">Ready</div></div>
+      <div class="card"><div class="muted">Stocks Returned</div><div id="mkt-count" class="stat">—</div></div>
+      <div class="card"><div class="muted">Showing After Filters</div><div id="mkt-shown" class="stat">—</div></div>
+      <div class="card"><div class="muted">Data Source</div><div class="stat" style="font-size:15px;">Daily 5d/1y (Yahoo)</div></div>
+    </div>
+
+    <div class="card">
+      <div class="controls">
+        <label>Universe
+          <select id="mkt-mode">
+            <option value="fast" selected>Fast (80 liquid NSE, cached)</option>
+            <option value="full">Full (2,658 NSE + 5,244 BSE, slow)</option>
+          </select>
+        </label>
+        <label>Exchange
+          <select id="mkt-exchange">
+            <option>NSE + BSE</option>
+            <option>NSE</option>
+            <option>BSE</option>
+          </select>
+        </label>
+        <label>Trend
+          <select id="mkt-trend">
+            <option>All</option>
+            <option>Bullish</option>
+            <option>Bearish</option>
+            <option>Sideways</option>
+          </select>
+        </label>
+        <label>Min AI Score
+          <input id="mkt-min-score" type="number" value="0" min="-100" max="100" step="5" style="width:90px">
+        </label>
+        <label>Max Results
+          <select id="mkt-limit">
+            <option value="10">10</option>
+            <option value="20" selected>20</option>
+            <option value="30">30</option>
+          </select>
+        </label>
+        <label>Auto-Scan
+          <select id="mkt-auto">
+            <option value="0">Off</option>
+            <option value="60">Every 1m</option>
+            <option value="120">Every 2m</option>
+            <option value="300" selected>Every 5m</option>
+            <option value="600">Every 10m</option>
+          </select>
+        </label>
+        <button id="mkt-scan" class="primary">Scan Now</button>
+        <button id="mkt-csv" class="secondary" disabled>Download CSV</button>
+      </div>
+      <div id="mkt-auto-status" class="note">Auto-scan starting… (Fast mode uses cached daily Yahoo data; pauses when tab is hidden.)</div>
+    </div>
+
+    <div class="card">
+      <h3>Market Scan Results <span class="muted" style="font-weight:400;">— click any row to inspect chart &amp; signals</span></h3>
+      <div id="mkt-results" class="table-wrap muted">Click "Run Market Scan" to load ranked stocks.</div>
+    </div>
+
+    <div id="stock-detail-card" class="card" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <h3 id="detail-title" style="margin:0;">Stock Detail</h3>
+        <button id="detail-close" class="secondary">Close</button>
+      </div>
+      <div id="detail-body" class="muted" style="margin-top:8px;">Loading…</div>
+    </div>
+  </section>
+
+  <!-- TAB 2: INTRADAY PRICE PULSE -->
+  <section id="panel-intraday" class="panel">
+    <div class="grid">
+      <div class="card"><div class="muted">Intraday Scanner</div><div id="status" class="stat">Ready</div></div>
+      <div class="card"><div class="muted">Candidates</div><div id="count" class="stat">—</div></div>
+      <div class="card"><div class="muted">Universe / Usable</div><div id="universe" class="stat">—</div></div>
+      <div class="card"><div class="muted">Tip</div><div class="note" style="margin-top:4px;">Use <strong>NSE</strong> (Yahoo rarely returns 5m bars for BSE numeric codes).</div></div>
+    </div>
+
+    <div class="card">
+      <div class="controls">
+        <label>Exchange
+          <select id="exchange">
+            <option value="NSE" selected>NSE</option>
+            <option value="Both">Both</option>
+            <option value="BSE">BSE</option>
+          </select>
+        </label>
+        <label>Lookback
+          <select id="lookback">
+            <option value="5" selected>5m</option>
+            <option value="10">10m</option>
+            <option value="15">15m</option>
+          </select>
+        </label>
+        <label>Direction
+          <select id="direction">
+            <option value="both" selected>Both (Up &amp; Down)</option>
+            <option value="up">Upside only</option>
+            <option value="down">Downside only</option>
+          </select>
+        </label>
+        <label>Jump
+          <select id="jump">
+            <option value="0">0%</option>
+            <option value="0.2">0.2%</option>
+            <option value="0.5">0.5%</option>
+            <option value="1" selected>1%</option>
+            <option value="2">2%</option>
+            <option value="3">3%</option>
+          </select>
+        </label>
+        <label>Auto-Scan
+          <select id="intra-auto">
+            <option value="0">Off</option>
+            <option value="60">Every 1m</option>
+            <option value="120" selected>Every 2m</option>
+            <option value="300">Every 5m</option>
+          </select>
+        </label>
+        <button id="scan" class="primary">Scan Now</button>
+        <button id="refresh" class="secondary">Refresh history</button>
+      </div>
+      <div id="intra-auto-status" class="note">Auto-scan enabled while this tab is open (pauses when tab is hidden).</div>
+    </div>
+
+    <div class="card">
+      <h3>Latest price pulses</h3>
+      <div id="results" class="table-wrap muted">No scan yet.</div>
+    </div>
+
+    <div class="card">
+      <h3>Recent scan history</h3>
+      <div id="history" class="table-wrap muted">No saved scans yet.</div>
+    </div>
+  </section>
 </main>
+
 <script>
-const $=id=>document.getElementById(id);
-function render(rows){
- if(!rows.length){$("results").textContent="No candidates returned.";return}
- const cols=["Symbol","Exchange","Last price","Change over 5m","Volume vs recent bars"];
- $("results").innerHTML="<table><thead><tr>"+cols.map(c=>"<th>"+c+"</th>").join("")+
- "</tr></thead><tbody>"+rows.map(r=>"<tr>"+cols.map(c=>"<td>"+(r[c]??"—")+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
+const $ = id => document.getElementById(id);
+let lastMarketRows = [];
+
+function clearAndAppend(container, node) {
+  container.textContent = "";
+  container.appendChild(node);
 }
-function renderHistory(scans){ if(!scans.length){$("history").textContent="No saved scans yet.";return} $("history").innerHTML="<table><thead><tr><th>Completed</th><th>Job</th><th>Candidates</th><th>Universe checked</th></tr></thead><tbody>"+scans.map(s=>"<tr><td>"+s.completed_at+"</td><td>"+s.job_id.slice(0,10)+"…</td><td>"+s.count+"</td><td>"+(s.scan_stats?.candidate_count??"—")+"</td></tr>").join("")+"</tbody></table>"; }
-async function refreshHistory(){ try{ const data=await fetch("/api/v1/intraday/history?limit=10").then(r=>r.json()); renderHistory(data.scans||[]); }catch(e){ $("history").textContent=e.message; } }
-async function start(){
- $("scan").disabled=true;$("status").textContent="Starting…";$("results").textContent="Scanning the selected universe…";
- try{
-  const params=new URLSearchParams({exchange_category:$("exchange").value,lookback_minutes:$("lookback").value,jump_percent:$("jump").value}); const q=await fetch("/api/v1/intraday/price-jumps/start?"+params.toString(),{method:"POST"}).then(r=>r.json());
-  $("status").textContent="Scanning…";
-  const timer=setInterval(async()=>{
-   const job=await fetch("/api/v1/intraday/price-jumps/jobs/"+q.job_id).then(r=>r.json());
-   $("status").textContent=job.status;
-   if(job.status==="completed"){
-    clearInterval(timer);$("count").textContent=job.count;
-    $("universe").textContent=job.scan_stats?.candidate_count??"—";render(job.results||[]);
-    $("scan").disabled=false;
-   }else if(job.status==="failed"){
-    clearInterval(timer);$("results").textContent=job.error||"Scan failed.";
-    $("scan").disabled=false;
-   }
-  },1000);
- }catch(e){$("status").textContent="Error";$("results").textContent=e.message;$("scan").disabled=false}
+
+function buildTable(rows, columns, formatter) {
+  const wrap = document.createElement("table");
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const col of columns) {
+    const th = document.createElement("th");
+    th.textContent = col.label ?? col;
+    headRow.appendChild(th);
+  }
+  thead.appendChild(headRow);
+  wrap.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    for (const col of columns) {
+      const key = col.key ?? col;
+      const td = document.createElement("td");
+      const rendered = formatter ? formatter(key, row[key], row) : null;
+      if (rendered instanceof Node) {
+        td.appendChild(rendered);
+      } else {
+        const val = row[key];
+        td.textContent = val === null || val === undefined || val === "" ? "—" : String(val);
+      }
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  wrap.appendChild(tbody);
+  return wrap;
 }
-$("scan").addEventListener("click",start);$("refresh").addEventListener("click",refreshHistory);refreshHistory();setInterval(refreshHistory,15000);
+
+function badgeFor(value) {
+  const text = String(value ?? "");
+  const span = document.createElement("span");
+  const upper = text.toUpperCase();
+  span.className = "badge " + (upper.includes("BUY") ? "buy" : upper.includes("SELL") ? "sell" : "hold");
+  span.textContent = text || "—";
+  return span;
+}
+
+// Tabs
+for (const btn of document.querySelectorAll(".tab")) {
+  btn.addEventListener("click", () => {
+    for (const b of document.querySelectorAll(".tab")) b.classList.remove("active");
+    for (const p of document.querySelectorAll(".panel")) p.classList.remove("active");
+    btn.classList.add("active");
+    $("panel-" + btn.dataset.tab).classList.add("active");
+  });
+}
+
+// Market Scanner
+function applyMarketFilters() {
+  const exchange = $("mkt-exchange").value;
+  const trend = $("mkt-trend").value.toLowerCase();
+  const minScore = Number.parseFloat($("mkt-min-score").value || "-100");
+  const filtered = lastMarketRows.filter(r => {
+    if ((exchange === "NSE" || exchange === "BSE") && r.Exchange && r.Exchange !== exchange) return false;
+    if (trend !== "all" && r.Trend && String(r.Trend).toLowerCase() !== trend) return false;
+    const score = Number(r["AI Score"] ?? r.Score ?? 0);
+    if (Number.isFinite(minScore) && score < minScore) return false;
+    return true;
+  });
+  $("mkt-shown").textContent = filtered.length;
+  $("mkt-csv").disabled = filtered.length === 0;
+  if (!filtered.length) {
+    $("mkt-results").textContent = lastMarketRows.length
+      ? "No rows match these filters. Widen Exchange, Trend, or Min AI Score."
+      : "No stocks returned from the market scanner.";
+    return;
+  }
+  const preferred = [
+    "Symbol", "Exchange", "Sector", "Price", "Change %", "RSI",
+    "Trend", "AI Score", "Recommendation", "Signal", "Breakout", "Risk",
+  ];
+  const presentKeys = Object.keys(filtered[0]);
+  const cols = preferred.filter(k => presentKeys.includes(k));
+  const extra = presentKeys.filter(k => !cols.includes(k)).slice(0, 4);
+  const allCols = [...cols, ...extra];
+  const table = buildTable(filtered, allCols, (key, val) => (key === "Signal" || key === "Recommendation") && val ? badgeFor(val) : null);
+  const trs = table.querySelectorAll("tbody tr");
+  filtered.forEach((row, idx) => {
+    const tr = trs[idx];
+    if (!tr || !row.Symbol) return;
+    tr.classList.add("clickable");
+    tr.title = `Click to inspect ${row.Symbol} (${row.Exchange || "NSE"})`;
+    tr.addEventListener("click", () => loadStockDetail(row.Symbol, row.Exchange || "NSE"));
+  });
+  clearAndAppend($("mkt-results"), table);
+  return filtered;
+}
+
+function buildLineChartSvg(points) {
+  const w = 780, h = 210, padL = 56, padR = 16, padT = 14, padB = 22;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.setAttribute("width", "100%");
+  svg.setAttribute("height", String(h));
+
+  const vals = [];
+  for (const p of points) {
+    for (const k of ["Close", "SMA_20", "SMA_50"]) {
+      if (typeof p[k] === "number" && Number.isFinite(p[k])) vals.push(p[k]);
+    }
+  }
+  if (!vals.length) return svg;
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  const span = maxV - minV || 1;
+  const xAt = i => padL + (i / Math.max(1, points.length - 1)) * (w - padL - padR);
+  const yAt = v => padT + (1 - (v - minV) / span) * (h - padT - padB);
+
+  for (let i = 0; i <= 3; i++) {
+    const frac = i / 3;
+    const val = maxV - frac * span;
+    const y = padT + frac * (h - padT - padB);
+    const grid = document.createElementNS(ns, "line");
+    grid.setAttribute("x1", padL); grid.setAttribute("x2", w - padR);
+    grid.setAttribute("y1", y); grid.setAttribute("y2", y);
+    grid.setAttribute("stroke", "#e5e7eb"); grid.setAttribute("stroke-width", "1");
+    svg.appendChild(grid);
+    const label = document.createElementNS(ns, "text");
+    label.setAttribute("x", padL - 6); label.setAttribute("y", y + 4);
+    label.setAttribute("text-anchor", "end"); label.setAttribute("font-size", "11");
+    label.setAttribute("fill", "#64748b");
+    label.textContent = val.toFixed(1);
+    svg.appendChild(label);
+  }
+
+  const seriesSpec = [
+    { key: "Close", color: "#2563eb", width: "2" },
+    { key: "SMA_20", color: "#f59e0b", width: "1.5" },
+    { key: "SMA_50", color: "#10b981", width: "1.5" },
+  ];
+  for (const s of seriesSpec) {
+    let d = "";
+    points.forEach((p, i) => {
+      if (typeof p[s.key] === "number" && Number.isFinite(p[s.key])) {
+        d += (d ? " L " : "M ") + `${xAt(i).toFixed(1)} ${yAt(p[s.key]).toFixed(1)}`;
+      }
+    });
+    if (!d) continue;
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d); path.setAttribute("fill", "none");
+    path.setAttribute("stroke", s.color); path.setAttribute("stroke-width", s.width);
+    svg.appendChild(path);
+  }
+  return svg;
+}
+
+async function loadStockDetail(symbol, exchange) {
+  const card = $("stock-detail-card");
+  card.style.display = "block";
+  $("detail-title").textContent = `${symbol} (${exchange}) — Loading…`;
+  $("detail-body").textContent = "Fetching 60-day chart & indicator breakdown…";
+  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  try {
+    const params = new URLSearchParams({ symbol, exchange });
+    const data = await fetch("/api/v1/scanner/stock?" + params.toString()).then(async r => {
+      const json = await r.json();
+      if (!r.ok) throw new Error(json.detail || "Failed to load stock details");
+      return json;
+    });
+    $("detail-title").textContent = `${data.symbol} (${data.exchange})`;
+    const body = document.createElement("div");
+
+    const grid = document.createElement("div");
+    grid.className = "detail-grid";
+    const items = [
+      ["Price", data.price != null ? `₹${Number(data.price).toFixed(2)}` : "—"],
+      ["Recommendation", data.signal?.Recommendation ?? "—"],
+      ["AI Score", data.signal?.Score ?? "—"],
+      ["Trend", data.trend?.Trend ?? "—"],
+      ["RSI (14)", data.metrics?.RSI_14 != null ? Number(data.metrics.RSI_14).toFixed(2) : "—"],
+      ["SMA 20", data.metrics?.SMA_20 != null ? Number(data.metrics.SMA_20).toFixed(2) : "—"],
+      ["SMA 50", data.metrics?.SMA_50 != null ? Number(data.metrics.SMA_50).toFixed(2) : "—"],
+      ["MACD", data.metrics?.MACD != null ? Number(data.metrics.MACD).toFixed(2) : "—"],
+      ["ATR", data.metrics?.ATR != null ? Number(data.metrics.ATR).toFixed(2) : "—"],
+      ["Breakout", data.breakout?.Signal ?? "—"],
+    ];
+    for (const [k, v] of items) {
+      const box = document.createElement("div");
+      box.className = "detail-item";
+      const dk = document.createElement("div"); dk.className = "k"; dk.textContent = k;
+      const dv = document.createElement("div"); dv.className = "v";
+      if (k === "Recommendation") dv.appendChild(badgeFor(v)); else dv.textContent = String(v);
+      box.appendChild(dk); box.appendChild(dv);
+      grid.appendChild(box);
+    }
+    body.appendChild(grid);
+
+    if (Array.isArray(data.chart) && data.chart.length > 1) {
+      const chartBox = document.createElement("div");
+      chartBox.className = "chart-box";
+      chartBox.appendChild(buildLineChartSvg(data.chart));
+      const legend = document.createElement("div");
+      legend.className = "legend";
+      for (const [label, color] of [["Close", "#2563eb"], ["SMA 20", "#f59e0b"], ["SMA 50", "#10b981"]]) {
+        const span = document.createElement("span");
+        const dot = document.createElement("span");
+        dot.className = "dot"; dot.style.background = color;
+        span.appendChild(dot); span.appendChild(document.createTextNode(label));
+        legend.appendChild(span);
+      }
+      chartBox.appendChild(legend);
+      body.appendChild(chartBox);
+    }
+
+    const reasons = data.signal?.Reasons || [];
+    if (reasons.length) {
+      const ul = document.createElement("ul");
+      ul.className = "reasons";
+      for (const r of reasons) {
+        const li = document.createElement("li"); li.textContent = r; ul.appendChild(li);
+      }
+      body.appendChild(ul);
+    }
+    clearAndAppend($("detail-body"), body);
+  } catch (err) {
+    $("detail-title").textContent = `${symbol} (${exchange})`;
+    $("detail-body").textContent = err.message;
+  }
+}
+
+$("detail-close").addEventListener("click", () => { $("stock-detail-card").style.display = "none"; });
+
+async function runMarketScan() {
+  const mode = $("mkt-mode").value;
+  $("mkt-scan").disabled = true;
+  $("mkt-status").textContent = "Scanning…";
+  $("mkt-results").textContent = mode === "fast"
+    ? "Scanning 80 liquid NSE daily stocks (usually 2–8s, <1s cached)…"
+    : "Scanning full 7,902-stock universe (199 Yahoo batches — may take several minutes)…";
+  try {
+    const limit = $("mkt-limit").value;
+    const resp = await fetch(
+      "/api/v1/scanner/market?limit=" + encodeURIComponent(limit) + "&mode=" + encodeURIComponent(mode)
+    );
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || "Market scan failed");
+    lastMarketRows = data.results || [];
+    $("mkt-count").textContent = lastMarketRows.length;
+    $("mkt-status").textContent = "completed";
+    applyMarketFilters();
+  } catch (err) {
+    $("mkt-status").textContent = "failed";
+    $("mkt-results").textContent = err.message;
+  } finally {
+    $("mkt-scan").disabled = false;
+  }
+}
+
+function downloadCsv() {
+  const rows = applyMarketFilters() || [];
+  if (!rows.length) return;
+  const cols = Object.keys(rows[0]);
+  const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = [cols.map(esc).join(","), ...rows.map(r => cols.map(c => esc(r[c])).join(","))].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "market_scan.csv";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+$("mkt-scan").addEventListener("click", runMarketScan);
+$("mkt-csv").addEventListener("click", downloadCsv);
+$("mkt-exchange").addEventListener("change", () => lastMarketRows.length && applyMarketFilters());
+$("mkt-trend").addEventListener("change", () => lastMarketRows.length && applyMarketFilters());
+$("mkt-min-score").addEventListener("input", () => lastMarketRows.length && applyMarketFilters());
+
+// Intraday Price Pulse
+function renderIntraday(rows, lookbackMinutes) {
+  if (!rows.length) {
+    $("results").textContent = "No candidates returned. Lower Jump % or scan during market hours (09:15–15:30 IST).";
+    return;
+  }
+  const changeKey = `Change over ${lookbackMinutes} min %`;
+  const cols = [
+    { key: "Symbol", label: "Symbol" },
+    { key: "Exchange", label: "Exchange" },
+    { key: "Last price", label: "Last Price" },
+    { key: changeKey, label: `${lookbackMinutes}m Change %` },
+    { key: "Day %", label: "Day %" },
+    { key: "RVOL", label: "RVOL" },
+    { key: "Latest candle (provider time)", label: "Candle Time" },
+  ];
+  clearAndAppend($("results"), buildTable(rows, cols));
+}
+
+function renderHistory(scans) {
+  if (!scans.length) {
+    $("history").textContent = "No saved scans yet.";
+    return;
+  }
+  const rows = scans.map(s => ({
+    completed_at: s.completed_at,
+    job: (s.job_id || "").slice(0, 10) + "…",
+    count: s.count,
+    universe: s.scan_stats?.candidate_count ?? "—",
+    usable: s.scan_stats?.usable_count ?? "—",
+  }));
+  clearAndAppend(
+    $("history"),
+    buildTable(rows, [
+      { key: "completed_at", label: "Completed" },
+      { key: "job", label: "Job" },
+      { key: "count", label: "Candidates" },
+      { key: "universe", label: "Universe" },
+      { key: "usable", label: "Usable" },
+    ])
+  );
+}
+
+async function refreshHistory() {
+  try {
+    const data = await fetch("/api/v1/intraday/history?limit=10").then(r => r.json());
+    renderHistory(data.scans || []);
+  } catch (err) {
+    $("history").textContent = err.message;
+  }
+}
+
+async function startIntraday() {
+  const lookback = $("lookback").value;
+  $("scan").disabled = true;
+  $("status").textContent = "Starting…";
+  $("results").textContent = "Scanning the selected universe…";
+  try {
+    const params = new URLSearchParams({
+      exchange_category: $("exchange").value,
+      lookback_minutes: lookback,
+      jump_percent: $("jump").value,
+      direction: $("direction").value,
+    });
+    const q = await fetch("/api/v1/intraday/price-jumps/start?" + params.toString(), { method: "POST" }).then(r => r.json());
+    $("status").textContent = "Scanning…";
+    const timer = setInterval(async () => {
+      try {
+        const job = await fetch("/api/v1/intraday/price-jumps/jobs/" + q.job_id).then(r => r.json());
+        $("status").textContent = job.status;
+        if (job.status === "completed") {
+          clearInterval(timer);
+          $("count").textContent = job.count;
+          const total = job.scan_stats?.candidate_count ?? "—";
+          const usable = job.scan_stats?.usable_count ?? "—";
+          $("universe").textContent = `${total} / ${usable}`;
+          renderIntraday(job.results || [], lookback);
+          refreshHistory();
+          $("scan").disabled = false;
+        } else if (job.status === "failed") {
+          clearInterval(timer);
+          $("results").textContent = job.error || "Scan failed.";
+          $("scan").disabled = false;
+        }
+      } catch (pollErr) {
+        clearInterval(timer);
+        $("status").textContent = "Error";
+        $("results").textContent = pollErr.message;
+        $("scan").disabled = false;
+      }
+    }, 1000);
+  } catch (err) {
+    $("status").textContent = "Error";
+    $("results").textContent = err.message;
+    $("scan").disabled = false;
+  }
+}
+
+$("scan").addEventListener("click", startIntraday);
+$("refresh").addEventListener("click", refreshHistory);
+
+// Auto-scanner loop (respects active tab, hidden tabs, and never stacks overlapping scans)
+let activeTab = "market";
+let mktRunning = false;
+let intraRunning = false;
+let intraInitialized = false;
+let mktNextAt = 0;
+let intraNextAt = 0;
+let mktLastUpdated = null;
+let intraLastUpdated = null;
+
+const origRunMarketScan = runMarketScan;
+async function triggerMarketScan() {
+  if (mktRunning) return;
+  mktRunning = true;
+  try {
+    await origRunMarketScan();
+    mktLastUpdated = new Date();
+  } finally {
+    mktRunning = false;
+    scheduleMarketNext();
+  }
+}
+
+const origStartIntraday = startIntraday;
+async function triggerIntradayScan() {
+  if (intraRunning || $("scan").disabled) return;
+  intraRunning = true;
+  try {
+    await origStartIntraday();
+    intraLastUpdated = new Date();
+  } finally {
+    intraRunning = false;
+    scheduleIntraNext();
+  }
+}
+
+function scheduleMarketNext() {
+  const sec = Number.parseInt($("mkt-auto").value, 10);
+  mktNextAt = sec > 0 && $("mkt-mode").value === "fast" ? Date.now() + sec * 1000 : 0;
+  updateAutoLabels();
+}
+
+function scheduleIntraNext() {
+  const sec = Number.parseInt($("intra-auto").value, 10);
+  intraNextAt = sec > 0 ? Date.now() + sec * 1000 : 0;
+  updateAutoLabels();
+}
+
+function fmtClock(date) {
+  return date ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
+}
+
+function updateAutoLabels() {
+  const now = Date.now();
+  const mktMode = $("mkt-mode").value;
+  if (mktMode === "full") {
+    $("mkt-auto-status").textContent = `Last scan: ${fmtClock(mktLastUpdated)} • Auto-scan paused in Full mode (7,902 stocks).`;
+  } else if (mktRunning) {
+    $("mkt-auto-status").textContent = `Last scan: ${fmtClock(mktLastUpdated)} • Scanning now…`;
+  } else if (mktNextAt > 0) {
+    const left = Math.max(0, Math.ceil((mktNextAt - now) / 1000));
+    $("mkt-auto-status").textContent = `Last scan: ${fmtClock(mktLastUpdated)} • Next auto-scan in ${left}s`;
+  } else {
+    $("mkt-auto-status").textContent = `Last scan: ${fmtClock(mktLastUpdated)} • Auto-scan off`;
+  }
+
+  if (intraRunning || $("scan").disabled) {
+    $("intra-auto-status").textContent = `Last scan: ${fmtClock(intraLastUpdated)} • Scanning now…`;
+  } else if (intraNextAt > 0) {
+    const left = Math.max(0, Math.ceil((intraNextAt - now) / 1000));
+    $("intra-auto-status").textContent = `Last scan: ${fmtClock(intraLastUpdated)} • Next auto-scan in ${left}s`;
+  } else {
+    $("intra-auto-status").textContent = `Last scan: ${fmtClock(intraLastUpdated)} • Auto-scan off`;
+  }
+}
+
+$("mkt-scan").removeEventListener("click", runMarketScan);
+$("mkt-scan").addEventListener("click", triggerMarketScan);
+$("scan").removeEventListener("click", startIntraday);
+$("scan").addEventListener("click", triggerIntraday);
+$("mkt-auto").addEventListener("change", scheduleMarketNext);
+$("mkt-mode").addEventListener("change", scheduleMarketNext);
+$("intra-auto").addEventListener("change", scheduleIntraNext);
+
+for (const btn of document.querySelectorAll(".tab")) {
+  btn.addEventListener("click", () => {
+    activeTab = btn.dataset.tab;
+    if (activeTab === "intraday" && !intraInitialized) {
+      intraInitialized = true;
+      triggerIntradayScan();
+    }
+    updateAutoLabels();
+  });
+}
+
+setInterval(() => {
+  if (!document.hidden) {
+    const now = Date.now();
+    if (activeTab === "market" && mktNextAt > 0 && now >= mktNextAt && !mktRunning && $("mkt-mode").value === "fast") {
+      triggerMarketScan();
+    }
+    if (activeTab === "intraday" && intraNextAt > 0 && now >= intraNextAt && !intraRunning && !$("scan").disabled) {
+      triggerIntradayScan();
+    }
+  }
+  updateAutoLabels();
+}, 1000);
+
+refreshHistory();
+setInterval(() => { if (!document.hidden) refreshHistory(); }, 15000);
+triggerMarketScan();
+
+// Auto-reload page seamlessly if dashboard UI file is updated on disk
+let loadedUiVersion = null;
+async function checkUiVersion() {
+  if (document.hidden) return;
+  try {
+    const data = await fetch("/api/v1/ui-version", { cache: "no-store" }).then(r => r.json());
+    if (loadedUiVersion === null) {
+      loadedUiVersion = data.version;
+    } else if (data.version && data.version !== loadedUiVersion) {
+      globalThis.location.reload();
+    }
+  } catch {
+    // Ignore transient reload checks.
+  }
+}
+checkUiVersion();
+setInterval(checkUiVersion, 15000);
 </script>
 </body>
 </html>

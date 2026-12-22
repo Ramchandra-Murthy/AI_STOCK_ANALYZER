@@ -26,8 +26,6 @@ from engine.nifty_options_v2_provider_guard import provider_data_ready
 from services.options_analytics import fetch_option_chain
 from strategy.nifty_options_v2 import NiftyCallContract
 
-st.set_page_config(page_title="NIFTY V2 Paper Trading", page_icon="📈", layout="wide")
-
 st.title("NIFTY Options V2 — Paper Trading")
 
 st.warning(

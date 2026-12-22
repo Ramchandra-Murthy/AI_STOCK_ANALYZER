@@ -49,8 +49,22 @@ def _stats(frame: pd.DataFrame) -> dict[str, Any]:
 
 @app.get("/", include_in_schema=False)
 def dashboard() -> FileResponse:
-    """Serve the EROS browser dashboard."""
-    return FileResponse(Path(__file__).parent / "static" / "index.html")
+    """Serve the EROS browser dashboard without stale browser caching."""
+    return FileResponse(
+        Path(__file__).parent / "static" / "index.html",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+@app.get("/api/v1/ui-version", include_in_schema=False)
+def ui_version() -> dict[str, int]:
+    """Return the dashboard asset modification timestamp for auto-reload."""
+    index_path = Path(__file__).parent / "static" / "index.html"
+    return {"version": int(index_path.stat().st_mtime_ns)}
 
 
 @app.get("/health")
@@ -66,6 +80,7 @@ def price_jumps(
     exchange_category: str = Query("Both"),
     lookback_minutes: int = Query(5, ge=1, le=60),
     jump_percent: float = Query(1.0, ge=0.0, le=100.0),
+    direction: str = Query("up", pattern="^(up|down|both)$"),
 ) -> dict[str, Any]:
     """Return current EROS price-pulse candidates and scan diagnostics."""
     try:
@@ -75,6 +90,7 @@ def price_jumps(
             exchange_category=exchange_category,
             lookback_minutes=lookback_minutes,
             jump_percent=jump_percent,
+            direction=direction,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Price-pulse scan failed: {exc}") from exc
@@ -93,6 +109,7 @@ def start_price_jumps(
     exchange_category: str = Query("Both"),
     lookback_minutes: int = Query(5, ge=1, le=60),
     jump_percent: float = Query(1.0, ge=0.0, le=100.0),
+    direction: str = Query("up", pattern="^(up|down|both)$"),
 ) -> dict[str, str]:
     """Start a non-blocking EROS price-jump scan."""
     job_id = _SCAN_MANAGER.start_price_jump_scan(
@@ -101,6 +118,7 @@ def start_price_jumps(
         exchange_category=exchange_category,
         lookback_minutes=lookback_minutes,
         jump_percent=jump_percent,
+        direction=direction,
     )
     return {"job_id": job_id, "status": "queued"}
 
@@ -265,14 +283,16 @@ def stock_detail(
 @app.get("/api/v1/scanner/market")
 def market(
     limit: int = Query(10, ge=1, le=30),
+    mode: str = Query("fast", pattern="^(fast|full)$"),
 ) -> dict[str, Any]:
-    """Return the existing broad-market scanner output."""
+    """Return the broad-market scanner output (fast cached 80+80 or full universe)."""
     try:
-        frame = market_scan()
+        frame = market_scan(fast_mode=(mode == "fast"))
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Market scan failed: {exc}") from exc
 
     return {
         "count": min(len(frame), limit),
+        "mode": mode,
         "results": _records(frame.head(limit)),
     }

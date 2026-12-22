@@ -15,19 +15,27 @@ def test_background_price_jump_scan_completes() -> None:
     frame.attrs["scan_stats"] = {"candidate_count": 1}
 
     manager = ErosScanManager(max_workers=1)
-    with patch("api.scan_manager.scan_price_jumps", return_value=frame):
-        job_id = manager.start_price_jump_scan(limit=1)
+    with (
+        patch("api.scan_manager.scan_price_jumps", return_value=frame),
+        patch("api.scan_manager.save_completed_scan"),
+    ):
+        try:
+            job_id = manager.start_price_jump_scan(limit=1)
 
-        for _ in range(50):
-            job = manager.get_job(job_id)
-            if job and job["status"] == "completed":
-                break
+            job = None
+            for _ in range(100):
+                job = manager.get_job(job_id)
+                if job and job["status"] == "completed":
+                    break
+                time.sleep(0.01)
 
-        assert job is not None
-        assert job["status"] == "completed"
-        assert job["count"] == 1
-        assert job["scan_stats"]["candidate_count"] == 1
-        assert job["results"][0]["Symbol"] == "TEST"
+            assert job is not None
+            assert job["status"] == "completed"
+            assert job["count"] == 1
+            assert job["scan_stats"]["candidate_count"] == 1
+            assert job["results"][0]["Symbol"] == "TEST"
+        finally:
+            manager._executor.shutdown(wait=True)
 
 
 @pytest.mark.parametrize(
@@ -48,25 +56,31 @@ def test_active_price_jump_scan_parameter_handling(
         return frame
 
     manager = ErosScanManager(max_workers=1)
-    with patch("api.scan_manager.scan_price_jumps", side_effect=scan):
-        first_job_id = manager.start_price_jump_scan(
-            exchange_category="NSE",
-            lookback_minutes=5,
-            jump_percent=1,
-        )
-        assert started.wait(timeout=2)
+    with (
+        patch("api.scan_manager.scan_price_jumps", side_effect=scan),
+        patch("api.scan_manager.save_completed_scan"),
+    ):
+        try:
+            first_job_id = manager.start_price_jump_scan(
+                exchange_category="NSE",
+                lookback_minutes=5,
+                jump_percent=1,
+            )
+            assert started.wait(timeout=2)
 
-        second_job_id = manager.start_price_jump_scan(
-            exchange_category="NSE",
-            lookback_minutes=second_lookback,
-            jump_percent=1,
-        )
+            second_job_id = manager.start_price_jump_scan(
+                exchange_category="NSE",
+                lookback_minutes=second_lookback,
+                jump_percent=1,
+            )
 
-        if same_job:
-            assert second_job_id == first_job_id
-        else:
-            assert second_job_id != first_job_id
-        release.set()
+            if same_job:
+                assert second_job_id == first_job_id
+            else:
+                assert second_job_id != first_job_id
+        finally:
+            release.set()
+            manager._executor.shutdown(wait=True)
 
 
 def test_queued_price_jump_scan_keeps_matching_job() -> None:
@@ -84,36 +98,44 @@ def test_queued_price_jump_scan_keeps_matching_job() -> None:
         return frame
 
     manager = ErosScanManager(max_workers=1)
-    with patch("api.scan_manager.scan_price_jumps", side_effect=scan):
-        first_job_id = manager.start_price_jump_scan(
-            exchange_category="NSE",
-            lookback_minutes=5,
-            jump_percent=1,
-        )
-        assert started.wait(timeout=2)
+    with (
+        patch("api.scan_manager.scan_price_jumps", side_effect=scan),
+        patch("api.scan_manager.save_completed_scan"),
+    ):
+        try:
+            first_job_id = manager.start_price_jump_scan(
+                exchange_category="NSE",
+                lookback_minutes=5,
+                jump_percent=1,
+            )
+            assert started.wait(timeout=2)
 
-        second_job_id = manager.start_price_jump_scan(
-            exchange_category="NSE",
-            lookback_minutes=10,
-            jump_percent=1,
-        )
-        third_job_id = manager.start_price_jump_scan(
-            exchange_category="NSE",
-            lookback_minutes=10,
-            jump_percent=1,
-        )
+            second_job_id = manager.start_price_jump_scan(
+                exchange_category="NSE",
+                lookback_minutes=10,
+                jump_percent=1,
+            )
+            third_job_id = manager.start_price_jump_scan(
+                exchange_category="NSE",
+                lookback_minutes=10,
+                jump_percent=1,
+            )
 
-        assert second_job_id != first_job_id
-        assert third_job_id == second_job_id
-        assert manager.get_job(second_job_id)["status"] == "queued"
+            assert second_job_id != first_job_id
+            assert third_job_id == second_job_id
+            assert manager.get_job(second_job_id)["status"] == "queued"
 
-        release.set()
+            release.set()
 
-        for _ in range(100):
-            job = manager.get_job(second_job_id)
-            if job and job["status"] == "completed":
-                break
-            time.sleep(0.01)
+            job = None
+            for _ in range(100):
+                job = manager.get_job(second_job_id)
+                if job and job["status"] == "completed":
+                    break
+                time.sleep(0.01)
 
-        assert job is not None
-        assert job["status"] == "completed"
+            assert job is not None
+            assert job["status"] == "completed"
+        finally:
+            release.set()
+            manager._executor.shutdown(wait=True)

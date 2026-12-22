@@ -9,13 +9,16 @@ import streamlit as st
 
 from ai_trading.ensemble_model import train_ensemble
 
-st.set_page_config(page_title="AI Ensemble ML", page_icon="🤖", layout="wide")
 st.title("🤖 AI Ensemble ML Engine")
-st.caption("Research monitor: chronological ensemble validation. No live orders are placed.")
+st.caption("Research monitor: purged chronological ensemble validation. No live orders are placed.")
 
 symbol = st.text_input("Symbol label", value="RESEARCH")
 horizon = st.slider("Prediction horizon", 1, 20, 5)
 threshold = st.number_input("Minimum future return %", value=0.0, step=0.5)
+open_text = st.text_area(
+    "Open prices (optional, comma-separated; defaults to Close)",
+    value="",
+)
 close_text = st.text_area(
     "Close prices (comma-separated)",
     value=",".join(str(100 + i + (i % 7) * 0.5) for i in range(120)),
@@ -28,9 +31,14 @@ volume_text = st.text_area(
 try:
     close = [float(value.strip()) for value in close_text.split(",") if value.strip()]
     volume = [float(value.strip()) for value in volume_text.split(",") if value.strip()]
-    if len(close) != len(volume):
-        raise ValueError("Close and Volume must contain the same number of values.")
-    frame = pd.DataFrame({"Close": close, "Volume": volume})
+    open_prices = (
+        [float(value.strip()) for value in open_text.split(",") if value.strip()]
+        if open_text.strip()
+        else list(close)
+    )
+    if len(close) != len(volume) or len(open_prices) != len(close):
+        raise ValueError("Open, Close, and Volume must contain the same number of values.")
+    frame = pd.DataFrame({"Open": open_prices, "Close": close, "Volume": volume})
     if st.button("Run Ensemble Validation"):
         models, validation = train_ensemble(
             frame,
