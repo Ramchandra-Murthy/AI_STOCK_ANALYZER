@@ -49,8 +49,22 @@ def _stats(frame: pd.DataFrame) -> dict[str, Any]:
 
 @app.get("/", include_in_schema=False)
 def dashboard() -> FileResponse:
-    """Serve the EROS browser dashboard."""
-    return FileResponse(Path(__file__).parent / "static" / "index.html")
+    """Serve the EROS browser dashboard without stale browser caching."""
+    return FileResponse(
+        Path(__file__).parent / "static" / "index.html",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+@app.get("/api/v1/ui-version", include_in_schema=False)
+def ui_version() -> dict[str, int]:
+    """Return the dashboard asset modification timestamp for auto-reload."""
+    index_path = Path(__file__).parent / "static" / "index.html"
+    return {"version": int(index_path.stat().st_mtime_ns)}
 
 
 @app.get("/health")

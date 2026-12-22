@@ -11,6 +11,7 @@ def test_health():
 def test_dashboard_path():
     response = dashboard()
     assert str(response.path).replace("\\", "/").endswith("api/static/index.html")
+    assert "no-store" in response.headers.get("cache-control", "")
 
 
 def test_intraday_health_without_scan(monkeypatch):

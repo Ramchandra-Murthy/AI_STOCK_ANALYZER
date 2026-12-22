@@ -706,6 +706,24 @@ setInterval(() => {
 refreshHistory();
 setInterval(() => { if (!document.hidden) refreshHistory(); }, 15000);
 triggerMarketScan();
+
+// Auto-reload page seamlessly if dashboard UI file is updated on disk
+let loadedUiVersion = null;
+async function checkUiVersion() {
+  if (document.hidden) return;
+  try {
+    const data = await fetch("/api/v1/ui-version", { cache: "no-store" }).then(r => r.json());
+    if (loadedUiVersion === null) {
+      loadedUiVersion = data.version;
+    } else if (data.version && data.version !== loadedUiVersion) {
+      globalThis.location.reload();
+    }
+  } catch {
+    // Ignore transient reload checks.
+  }
+}
+checkUiVersion();
+setInterval(checkUiVersion, 15000);
 </script>
 </body>
 </html>
