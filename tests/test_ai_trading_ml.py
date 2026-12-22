@@ -1,4 +1,3 @@
-
 """Tests for the leakage-safe AI trading ML engine."""
 
 from unittest.mock import patch
@@ -44,12 +43,28 @@ def test_directional_threshold_excludes_neutral_returns() -> None:
     frame = pd.DataFrame(
         {
             "Open": [
-                100.0, 100.0, 100.0, 100.0, 100.0,
-                100.0, 102.0, 98.0, 98.0, 98.0,
+                100.0,
+                100.0,
+                100.0,
+                100.0,
+                100.0,
+                100.0,
+                102.0,
+                98.0,
+                98.0,
+                98.0,
             ],
             "Close": [
-                100.0, 100.0, 100.0, 100.0, 100.0,
-                102.0, 100.0, 98.0, 98.0, 98.0,
+                100.0,
+                100.0,
+                100.0,
+                100.0,
+                100.0,
+                102.0,
+                100.0,
+                98.0,
+                98.0,
+                98.0,
             ],
             "Volume": [1_000_000] * 10,
         }

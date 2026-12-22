@@ -49,7 +49,17 @@
   .badge.hold { background: #fef3c7; color: var(--warn); }
   h3 { margin: 0 0 12px; font-size: 15px; }
   .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
-  @media (max-width: 860px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  tbody tr.clickable { cursor: pointer; }
+  tbody tr.clickable:hover { background: #eff6ff; }
+  .detail-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 12px 0; }
+  .detail-item { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  .detail-item .k { font-size: 11px; color: var(--muted); }
+  .detail-item .v { font-size: 15px; font-weight: 600; margin-top: 2px; }
+  .chart-box { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: #fff; }
+  .reasons { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .dot { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: repeat(2, 1fr); } .detail-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
@@ -111,8 +121,16 @@
     </div>
 
     <div class="card">
-      <h3>Market Scan Results</h3>
+      <h3>Market Scan Results <span class="muted" style="font-weight:400;">— click any row to inspect chart &amp; signals</span></h3>
       <div id="mkt-results" class="table-wrap muted">Click "Run Market Scan" to load ranked stocks.</div>
+    </div>
+
+    <div id="stock-detail-card" class="card" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <h3 id="detail-title" style="margin:0;">Stock Detail</h3>
+        <button id="detail-close" class="secondary">Close</button>
+      </div>
+      <div id="detail-body" class="muted" style="margin-top:8px;">Loading…</div>
     </div>
   </section>
 
@@ -257,12 +275,153 @@ function applyMarketFilters() {
   const cols = preferred.filter(k => presentKeys.includes(k));
   const extra = presentKeys.filter(k => !cols.includes(k)).slice(0, 4);
   const allCols = [...cols, ...extra];
-  clearAndAppend(
-    $("mkt-results"),
-    buildTable(filtered, allCols, (key, val) => (key === "Signal" || key === "Recommendation") && val ? badgeFor(val) : null)
-  );
+  const table = buildTable(filtered, allCols, (key, val) => (key === "Signal" || key === "Recommendation") && val ? badgeFor(val) : null);
+  const trs = table.querySelectorAll("tbody tr");
+  filtered.forEach((row, idx) => {
+    const tr = trs[idx];
+    if (!tr || !row.Symbol) return;
+    tr.classList.add("clickable");
+    tr.title = `Click to inspect ${row.Symbol} (${row.Exchange || "NSE"})`;
+    tr.addEventListener("click", () => loadStockDetail(row.Symbol, row.Exchange || "NSE"));
+  });
+  clearAndAppend($("mkt-results"), table);
   return filtered;
 }
+
+function buildLineChartSvg(points) {
+  const w = 780, h = 210, padL = 56, padR = 16, padT = 14, padB = 22;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.setAttribute("width", "100%");
+  svg.setAttribute("height", String(h));
+
+  const vals = [];
+  for (const p of points) {
+    for (const k of ["Close", "SMA_20", "SMA_50"]) {
+      if (typeof p[k] === "number" && Number.isFinite(p[k])) vals.push(p[k]);
+    }
+  }
+  if (!vals.length) return svg;
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  const span = maxV - minV || 1;
+  const xAt = i => padL + (i / Math.max(1, points.length - 1)) * (w - padL - padR);
+  const yAt = v => padT + (1 - (v - minV) / span) * (h - padT - padB);
+
+  for (let i = 0; i <= 3; i++) {
+    const frac = i / 3;
+    const val = maxV - frac * span;
+    const y = padT + frac * (h - padT - padB);
+    const grid = document.createElementNS(ns, "line");
+    grid.setAttribute("x1", padL); grid.setAttribute("x2", w - padR);
+    grid.setAttribute("y1", y); grid.setAttribute("y2", y);
+    grid.setAttribute("stroke", "#e5e7eb"); grid.setAttribute("stroke-width", "1");
+    svg.appendChild(grid);
+    const label = document.createElementNS(ns, "text");
+    label.setAttribute("x", padL - 6); label.setAttribute("y", y + 4);
+    label.setAttribute("text-anchor", "end"); label.setAttribute("font-size", "11");
+    label.setAttribute("fill", "#64748b");
+    label.textContent = val.toFixed(1);
+    svg.appendChild(label);
+  }
+
+  const seriesSpec = [
+    { key: "Close", color: "#2563eb", width: "2" },
+    { key: "SMA_20", color: "#f59e0b", width: "1.5" },
+    { key: "SMA_50", color: "#10b981", width: "1.5" },
+  ];
+  for (const s of seriesSpec) {
+    let d = "";
+    points.forEach((p, i) => {
+      if (typeof p[s.key] === "number" && Number.isFinite(p[s.key])) {
+        d += (d ? " L " : "M ") + `${xAt(i).toFixed(1)} ${yAt(p[s.key]).toFixed(1)}`;
+      }
+    });
+    if (!d) continue;
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d); path.setAttribute("fill", "none");
+    path.setAttribute("stroke", s.color); path.setAttribute("stroke-width", s.width);
+    svg.appendChild(path);
+  }
+  return svg;
+}
+
+async function loadStockDetail(symbol, exchange) {
+  const card = $("stock-detail-card");
+  card.style.display = "block";
+  $("detail-title").textContent = `${symbol} (${exchange}) — Loading…`;
+  $("detail-body").textContent = "Fetching 60-day chart & indicator breakdown…";
+  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  try {
+    const params = new URLSearchParams({ symbol, exchange });
+    const data = await fetch("/api/v1/scanner/stock?" + params.toString()).then(async r => {
+      const json = await r.json();
+      if (!r.ok) throw new Error(json.detail || "Failed to load stock details");
+      return json;
+    });
+    $("detail-title").textContent = `${data.symbol} (${data.exchange})`;
+    const body = document.createElement("div");
+
+    const grid = document.createElement("div");
+    grid.className = "detail-grid";
+    const items = [
+      ["Price", data.price != null ? `₹${Number(data.price).toFixed(2)}` : "—"],
+      ["Recommendation", data.signal?.Recommendation ?? "—"],
+      ["AI Score", data.signal?.Score ?? "—"],
+      ["Trend", data.trend?.Trend ?? "—"],
+      ["RSI (14)", data.metrics?.RSI_14 != null ? Number(data.metrics.RSI_14).toFixed(2) : "—"],
+      ["SMA 20", data.metrics?.SMA_20 != null ? Number(data.metrics.SMA_20).toFixed(2) : "—"],
+      ["SMA 50", data.metrics?.SMA_50 != null ? Number(data.metrics.SMA_50).toFixed(2) : "—"],
+      ["MACD", data.metrics?.MACD != null ? Number(data.metrics.MACD).toFixed(2) : "—"],
+      ["ATR", data.metrics?.ATR != null ? Number(data.metrics.ATR).toFixed(2) : "—"],
+      ["Breakout", data.breakout?.Signal ?? "—"],
+    ];
+    for (const [k, v] of items) {
+      const box = document.createElement("div");
+      box.className = "detail-item";
+      const dk = document.createElement("div"); dk.className = "k"; dk.textContent = k;
+      const dv = document.createElement("div"); dv.className = "v";
+      if (k === "Recommendation") dv.appendChild(badgeFor(v)); else dv.textContent = String(v);
+      box.appendChild(dk); box.appendChild(dv);
+      grid.appendChild(box);
+    }
+    body.appendChild(grid);
+
+    if (Array.isArray(data.chart) && data.chart.length > 1) {
+      const chartBox = document.createElement("div");
+      chartBox.className = "chart-box";
+      chartBox.appendChild(buildLineChartSvg(data.chart));
+      const legend = document.createElement("div");
+      legend.className = "legend";
+      for (const [label, color] of [["Close", "#2563eb"], ["SMA 20", "#f59e0b"], ["SMA 50", "#10b981"]]) {
+        const span = document.createElement("span");
+        const dot = document.createElement("span");
+        dot.className = "dot"; dot.style.background = color;
+        span.appendChild(dot); span.appendChild(document.createTextNode(label));
+        legend.appendChild(span);
+      }
+      chartBox.appendChild(legend);
+      body.appendChild(chartBox);
+    }
+
+    const reasons = data.signal?.Reasons || [];
+    if (reasons.length) {
+      const ul = document.createElement("ul");
+      ul.className = "reasons";
+      for (const r of reasons) {
+        const li = document.createElement("li"); li.textContent = r; ul.appendChild(li);
+      }
+      body.appendChild(ul);
+    }
+    clearAndAppend($("detail-body"), body);
+  } catch (err) {
+    $("detail-title").textContent = `${symbol} (${exchange})`;
+    $("detail-body").textContent = err.message;
+  }
+}
+
+$("detail-close").addEventListener("click", () => { $("stock-detail-card").style.display = "none"; });
 
 async function runMarketScan() {
   const mode = $("mkt-mode").value;

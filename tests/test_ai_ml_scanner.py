@@ -1,4 +1,3 @@
-
 """Tests for the multi-stock ML scanner."""
 
 import numpy as np
