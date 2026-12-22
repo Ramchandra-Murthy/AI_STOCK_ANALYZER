@@ -265,14 +265,16 @@ def stock_detail(
 @app.get("/api/v1/scanner/market")
 def market(
     limit: int = Query(10, ge=1, le=30),
+    mode: str = Query("fast", pattern="^(fast|full)$"),
 ) -> dict[str, Any]:
-    """Return the existing broad-market scanner output."""
+    """Return the broad-market scanner output (fast cached 80+80 or full universe)."""
     try:
-        frame = market_scan()
+        frame = market_scan(fast_mode=(mode == "fast"))
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Market scan failed: {exc}") from exc
 
     return {
         "count": min(len(frame), limit),
+        "mode": mode,
         "results": _records(frame.head(limit)),
     }

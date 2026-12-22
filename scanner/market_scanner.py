@@ -17,6 +17,8 @@ from scanner.dynamic_universe import (
     merge_bse_universe,
     merge_nse_universe,
 )
+from scanner.universe import NSE_CANDIDATES
+from services.resilient_market_data import download_symbol_frames
 from services.sector_mapping import sector_for_symbol
 
 TOP_CANDIDATES_TO_ANALYZE = 20
@@ -139,12 +141,46 @@ def _download_analysis_chunk(chunk: list[str]) -> pd.DataFrame:
 
 def _batch_change_screen(
     candidates: dict[str, list[str]],
+    *,
+    use_cache: bool = False,
 ) -> list[tuple[str, str, float, float]]:
-    """Find price movers across the current NSE and BSE universes without a liquidity exclusion."""
+    """Find price movers across the selected NSE and BSE universes."""
     ranked: list[tuple[str, str, float, float]] = []
 
     for exchange, symbols in candidates.items():
         tickers = [_ticker(symbol, exchange) for symbol in symbols]
+        if use_cache:
+            frames, _missing = download_symbol_frames(
+                tickers,
+                period="5d",
+                interval="1d",
+                auto_adjust=True,
+                batch_size=80,
+                timeout=12,
+                retries=1,
+                recover_missing=False,
+            )
+            for ticker in tickers:
+                try:
+                    frame = frames.get(ticker, pd.DataFrame())
+                    if frame.empty or "Close" not in frame.columns or "Volume" not in frame.columns:
+                        continue
+                    close = pd.to_numeric(frame["Close"], errors="coerce").dropna()
+                    volume = pd.to_numeric(frame["Volume"], errors="coerce").dropna()
+                    if len(close) < 2 or volume.empty:
+                        continue
+                    latest = float(close.iloc[-1])
+                    previous = float(close.iloc[-2])
+                    average_volume = float(volume.tail(5).mean())
+                    if previous == 0:
+                        continue
+                    change_pct = ((latest - previous) / previous) * 100
+                    average_turnover = latest * average_volume
+                    ranked.append((ticker, exchange, change_pct, average_turnover))
+                except (KeyError, TypeError, ValueError, IndexError):
+                    continue
+            continue
+
         for start in range(0, len(tickers), DOWNLOAD_CHUNK_SIZE):
             chunk = tickers[start : start + DOWNLOAD_CHUNK_SIZE]
             history = _download_chunk(chunk)
@@ -227,21 +263,29 @@ def _analyze_history(
         return None
 
 
-def market_scan() -> pd.DataFrame:
-    """Scan a refreshed universe using batched market data and local analysis."""
-    candidates = {
-        "NSE": merge_nse_universe(),
-        "BSE": merge_bse_universe(),
-    }
-    movers = _batch_change_screen(candidates)
+def market_scan(*, fast_mode: bool = False) -> pd.DataFrame:
+    """Scan NSE + BSE stocks using batched daily data and local analysis.
+
+    When fast_mode is True, scans the curated 80 NSE liquid universe using the
+    Parquet TTL cache (BSE_CANDIDATES are numeric .BO codes for the same 80
+    companies and routinely fail on Yahoo with 401/delisted errors), returning
+    up to 20 ranked stocks in seconds.
+    """
+    candidates = (
+        {"NSE": list(NSE_CANDIDATES)}
+        if fast_mode
+        else {"NSE": merge_nse_universe(), "BSE": merge_bse_universe()}
+    )
+    movers = _batch_change_screen(candidates, use_cache=fast_mode)
     if not movers:
         return pd.DataFrame()
 
     analysis_tickers: list[str] = []
     seen: set[str] = set()
     exchange_counts = {"NSE": 0, "BSE": 0}
+    per_exchange_cap = TOP_CANDIDATES_TO_ANALYZE if fast_mode else MAX_CANDIDATES_PER_EXCHANGE
     for ticker, exchange, _change, _turnover in movers:
-        if ticker in seen or exchange_counts[exchange] >= MAX_CANDIDATES_PER_EXCHANGE:
+        if ticker in seen or exchange_counts[exchange] >= per_exchange_cap:
             continue
         analysis_tickers.append(ticker)
         seen.add(ticker)
@@ -252,17 +296,35 @@ def market_scan() -> pd.DataFrame:
     if not analysis_tickers:
         return pd.DataFrame()
 
-    history = _download_analysis_chunk(analysis_tickers)
-    if history.empty:
-        return pd.DataFrame()
-
     turnover_by_ticker = {ticker: turnover for ticker, _exchange, _change, turnover in movers}
 
     rows: list[dict[str, Any]] = []
-    for ticker in analysis_tickers:
-        row = _analyze_history(ticker, history, turnover_by_ticker.get(ticker))
-        if row is not None:
-            rows.append(row)
+    if fast_mode:
+        frames, _missing = download_symbol_frames(
+            analysis_tickers,
+            period=ANALYSIS_PERIOD,
+            interval="1d",
+            auto_adjust=True,
+            batch_size=20,
+            timeout=15,
+            retries=1,
+            recover_missing=False,
+        )
+        for ticker in analysis_tickers:
+            frame = frames.get(ticker, pd.DataFrame())
+            if frame.empty:
+                continue
+            row = _analyze_history(ticker, frame, turnover_by_ticker.get(ticker))
+            if row is not None:
+                rows.append(row)
+    else:
+        history = _download_analysis_chunk(analysis_tickers)
+        if history.empty:
+            return pd.DataFrame()
+        for ticker in analysis_tickers:
+            row = _analyze_history(ticker, history, turnover_by_ticker.get(ticker))
+            if row is not None:
+                rows.append(row)
 
     df = pd.DataFrame(rows)
     if df.empty:
