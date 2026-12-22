@@ -159,6 +159,13 @@
             <option value="15">15m</option>
           </select>
         </label>
+        <label>Direction
+          <select id="direction">
+            <option value="both" selected>Both (Up &amp; Down)</option>
+            <option value="up">Upside only</option>
+            <option value="down">Downside only</option>
+          </select>
+        </label>
         <label>Jump
           <select id="jump">
             <option value="0">0%</option>
@@ -251,7 +258,7 @@ for (const btn of document.querySelectorAll(".tab")) {
 function applyMarketFilters() {
   const exchange = $("mkt-exchange").value;
   const trend = $("mkt-trend").value.toLowerCase();
-  const minScore = parseFloat($("mkt-min-score").value || "-100");
+  const minScore = Number.parseFloat($("mkt-min-score").value || "-100");
   const filtered = lastMarketRows.filter(r => {
     if ((exchange === "NSE" || exchange === "BSE") && r.Exchange && r.Exchange !== exchange) return false;
     if (trend !== "all" && r.Trend && String(r.Trend).toLowerCase() !== trend) return false;
@@ -531,6 +538,7 @@ async function startIntraday() {
       exchange_category: $("exchange").value,
       lookback_minutes: lookback,
       jump_percent: $("jump").value,
+      direction: $("direction").value,
     });
     const q = await fetch("/api/v1/intraday/price-jumps/start?" + params.toString(), { method: "POST" }).then(r => r.json());
     $("status").textContent = "Scanning…";

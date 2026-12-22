@@ -66,9 +66,21 @@ def clean_frame(frame: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
+ALLOWED_OUTPUT_ROOT = Path("experiments").resolve()
+
+
+def _resolve_output_dir(raw_output: Path) -> Path:
+    """Resolve and validate that output stays inside the experiments directory."""
+    resolved = raw_output.resolve()
+    if not resolved.is_relative_to(ALLOWED_OUTPUT_ROOT):
+        raise ValueError(f"--output must stay inside {ALLOWED_OUTPUT_ROOT}")
+    return resolved
+
+
 def main() -> None:
     args = parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
+    output_dir = _resolve_output_dir(args.output)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     print("Downloading historical market data...")
     frames, diagnostics = download_market_frames(
@@ -198,24 +210,24 @@ def main() -> None:
 
     if not summary.empty:
         summary.to_csv(
-            args.output / "summary.csv",
+            output_dir / "summary.csv",
             index=False,
         )
 
     if trade_frames:
         all_trades = pd.concat(trade_frames, ignore_index=True)
         all_trades.to_csv(
-            args.output / "trades.csv",
+            output_dir / "trades.csv",
             index=False,
         )
 
-    with (args.output / "diagnostics.json").open("w", encoding="utf-8") as file:
+    with (output_dir / "diagnostics.json").open("w", encoding="utf-8") as file:
         json.dump(diagnostics, file, indent=2, default=str)
 
-    with (args.output / "errors.json").open("w", encoding="utf-8") as file:
+    with (output_dir / "errors.json").open("w", encoding="utf-8") as file:
         json.dump(errors, file, indent=2)
 
-    with (args.output / "config.json").open("w", encoding="utf-8") as file:
+    with (output_dir / "config.json").open("w", encoding="utf-8") as file:
         json.dump(
             {
                 "symbols": args.symbols,
@@ -239,7 +251,7 @@ def main() -> None:
     print(f"Stocks requested: {len(args.symbols)}")
     print(f"Stocks evaluated: {len(summary_rows)}")
     print(f"Stocks with errors: {len(errors)}")
-    print(f"Output directory: {args.output.resolve()}")
+    print(f"Output directory: {output_dir}")
 
     if not summary.empty:
         print("\nPer-stock results:")

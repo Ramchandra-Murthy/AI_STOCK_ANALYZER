@@ -52,7 +52,7 @@ def _profit_factor(returns: pd.Series) -> float | None:
     profits = float(returns[returns > 0.0].sum())
     losses = float(-returns[returns < 0.0].sum())
 
-    if losses == 0.0:
+    if math.isclose(losses, 0.0, abs_tol=1e-12):
         return None
 
     return profits / losses
@@ -157,7 +157,7 @@ def walk_forward_backtest(
             majority_class = int(historical_labels.mode().iloc[0])
 
             train_kwargs: dict[str, object] = {}
-            if regularization != 1.0:
+            if not math.isclose(regularization, 1.0, rel_tol=1e-9, abs_tol=1e-12):
                 train_kwargs["regularization"] = regularization
             if class_weight is not None:
                 train_kwargs["class_weight"] = class_weight
@@ -200,7 +200,7 @@ def walk_forward_backtest(
             direction = 0.0
 
         position_size = 0.0
-        if direction != 0.0:
+        if signal != "FLAT":
             position_size = 1.0
             if volatility_target is not None:
                 realized_window = daily_returns.iloc[: prediction_index + 1].dropna().tail(20)

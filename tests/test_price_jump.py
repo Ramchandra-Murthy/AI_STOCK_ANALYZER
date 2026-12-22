@@ -119,3 +119,19 @@ def test_scan_price_jumps_handles_empty_download_frames(monkeypatch):
 
     assert result.empty
     assert result.attrs["scan_stats"]["empty_chunks"] == 2
+
+
+def test_calculate_price_jump_supports_down_and_both_directions():
+    index = pd.date_range("2026-09-18 09:15", periods=3, freq="5min")
+    frame = pd.DataFrame(
+        {"Close": [100.0, 100.0, 98.5], "Volume": [1000, 1000, 1500]},
+        index=index,
+    )
+
+    up_res = calculate_price_jump(frame, lookback_bars=1, jump_percent=1.0, direction="up")
+    down_res = calculate_price_jump(frame, lookback_bars=1, jump_percent=1.0, direction="down")
+    both_res = calculate_price_jump(frame, lookback_bars=1, jump_percent=1.0, direction="both")
+
+    assert up_res is not None and up_res["qualifies"] == 0.0
+    assert down_res is not None and down_res["qualifies"] == 1.0
+    assert both_res is not None and both_res["qualifies"] == 1.0

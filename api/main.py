@@ -66,6 +66,7 @@ def price_jumps(
     exchange_category: str = Query("Both"),
     lookback_minutes: int = Query(5, ge=1, le=60),
     jump_percent: float = Query(1.0, ge=0.0, le=100.0),
+    direction: str = Query("up", pattern="^(up|down|both)$"),
 ) -> dict[str, Any]:
     """Return current EROS price-pulse candidates and scan diagnostics."""
     try:
@@ -75,6 +76,7 @@ def price_jumps(
             exchange_category=exchange_category,
             lookback_minutes=lookback_minutes,
             jump_percent=jump_percent,
+            direction=direction,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Price-pulse scan failed: {exc}") from exc
@@ -93,6 +95,7 @@ def start_price_jumps(
     exchange_category: str = Query("Both"),
     lookback_minutes: int = Query(5, ge=1, le=60),
     jump_percent: float = Query(1.0, ge=0.0, le=100.0),
+    direction: str = Query("up", pattern="^(up|down|both)$"),
 ) -> dict[str, str]:
     """Start a non-blocking EROS price-jump scan."""
     job_id = _SCAN_MANAGER.start_price_jump_scan(
@@ -101,6 +104,7 @@ def start_price_jumps(
         exchange_category=exchange_category,
         lookback_minutes=lookback_minutes,
         jump_percent=jump_percent,
+        direction=direction,
     )
     return {"job_id": job_id, "status": "queued"}
 
