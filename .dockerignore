@@ -27,6 +27,21 @@ archive/
 backup_before_v2/
 *.bak
 
+# Local secrets and credentials must never enter the Docker build context.
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+.streamlit/secrets.*.toml
+secrets/
+credentials/
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+
 # Local/editor/temporary files
 *.log
 *.tmp
