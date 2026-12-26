@@ -2,7 +2,7 @@ FROM python:3.13-slim
 
 WORKDIR /app
 
-# Install a pinned uv binary, then install only the locked runtime dependencies.
+# Install the exact locked runtime dependencies.
 COPY pyproject.toml uv.lock ./
 RUN python -m pip install --no-cache-dir --only-binary=:all: "uv==0.12.1" \
     && uv sync --locked --no-dev --no-install-project --no-build \
@@ -10,9 +10,9 @@ RUN python -m pip install --no-cache-dir --only-binary=:all: "uv==0.12.1" \
 
 ENV PATH="/app/.venv/bin:${PATH}"
 
-# The current Streamlit entry point is the only runtime source needed by this image.
-# Keep legacy snapshots, tests and unrelated repository content out of the image.
-COPY interfaces/streamlit ./interfaces/streamlit
+# The main Streamlit app imports packages from the repository root.
+# .dockerignore excludes Git metadata, caches and archived backups.
+COPY . .
 
 # Run the application as an unprivileged user.
 RUN useradd --create-home --shell /usr/sbin/nologin appuser \
@@ -25,4 +25,4 @@ EXPOSE 8501
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4).read()" || exit 1
 
-CMD ["streamlit", "run", "interfaces/streamlit/app.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]
+CMD ["streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]
